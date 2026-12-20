@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WebDesk WebKitGTK Spike</title>
+<style>
+  :root { color-scheme: dark; }
+  html, body {
+    margin: 0;
+    height: 100%;
+    background: linear-gradient(120deg, #101827, #1b2b4b 60%, #0f172a);
+    color: #e6eefc;
+    font: 16px sans-serif;
+  }
+  body {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    padding: 0 20px;
+    box-sizing: border-box;
+  }
+  .badge {
+    padding: 8px 12px;
+    border-radius: 10px;
+    background: #2b6cb0;
+    font-weight: 700;
+    white-space: nowrap;
+  }
+  input {
+    flex: 1;
+    min-width: 160px;
+    padding: 10px 12px;
+    border-radius: 10px;
+    border: 1px solid #5577aa;
+    background: #0b1220;
+    color: #fff;
+    font-size: 18px;
+    outline: none;
+  }
+  input:focus { border-color: #8fc4ff; box-shadow: 0 0 0 2px #2b6cb0; }
+  #status { font-size: 12px; color: #9fb3cc; white-space: nowrap; }
+</style>
+</head>
+<body>
+  <div class="badge">WebDesk spike</div>
+  <input id="text" autofocus placeholder="Type text / IME here" aria-label="Spike text input">
+  <div id="status">loading</div>
+<script>
+  const input = document.getElementById("text");
+  const status = document.getElementById("status");
+  function post(type, extra = {}) {
+    const payload = Object.assign({ type }, extra);
+    try {
+      window.webkit.messageHandlers.webdesk.postMessage(JSON.stringify(payload));
+    } catch (e) {
+      console.error("postMessage failed", e);
+    }
+  }
+  let composing = false;
+  input.addEventListener("input", () => {
+    status.textContent = `len=${Array.from(input.value).length}`;
+    post("input", { value: input.value, composing });
+  });
+  input.addEventListener("compositionstart", () => {
+    composing = true;
+    post("compositionstart");
+  });
+  input.addEventListener("compositionupdate", (e) => {
+    post("compositionupdate", { data: e.data || "" });
+  });
+  input.addEventListener("compositionend", (e) => {
+    composing = false;
+    post("compositionend", { data: e.data || "", value: input.value });
+  });
+  input.addEventListener("keydown", (e) => {
+    post("keydown", { key: e.key, code: e.code, isComposing: e.isComposing });
+  });
+  input.addEventListener("focus", () => post("input-focus"));
+  input.addEventListener("blur", () => post("input-blur"));
+  window.addEventListener("focus", () => post("window-focus"));
+  window.addEventListener("blur", () => post("window-blur"));
+  document.addEventListener("DOMContentLoaded", () => {
+    status.textContent = "ready";
+    post("ready", {
+      title: document.title,
+      href: location.href,
+      ua: navigator.userAgent,
+      webkitBridge: !!window.webkit,
+    });
+    input.focus();
+  });
+</script>
+</body>
+</html>
