@@ -12,6 +12,11 @@ HTML / CSS / JavaScript / TypeScript で構築するためのプロジェクト�
 > まとめた README のみを持つ段階です。本文中のディレクトリ構成・コマンド・API 名は
 > 断りがない限り**今後の実装予定**を示します。
 >
+> Design docs: [host protocol](docs/protocol.md) /
+> [template manifest](docs/manifest.md) /
+> [security model](docs/security.md) /
+> [Phase 0 engine spike report](docs/spike-report.md)
+>
 > Related core project: [krluke/misty](https://github.com/krluke/misty)
 
 ---
