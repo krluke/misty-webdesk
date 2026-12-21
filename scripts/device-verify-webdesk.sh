@@ -296,7 +296,9 @@ PY
 fi
 
 echo "== optional session services =="
-FCITX_PIDS="$(pgrep -u "$(id -u)" -x fcitx5 2>/dev/null | tr '\n' ' ' || true)"
+# The NixOS fcitx5-with-addons wrapper process has comm `.fcitx5-wrapped`
+# while the inner process is the allowlisted fcitx5 ELF; accept either.
+FCITX_PIDS="$(ps -u "$(id -u)" -o pid=,comm= 2>/dev/null | awk '$2 == "fcitx5" || $2 == ".fcitx5-wrapped" { print $1 }' | tr '\n' ' ' || true)"
 if [ -n "${FCITX_PIDS// /}" ]; then
   info "fcitx5 running pid(s)=$FCITX_PIDS"
 else
