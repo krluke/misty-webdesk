@@ -1,6 +1,6 @@
 # Phase 7 Progress Report (NixOS Integration Hardening)
 
-> **Status: module fixes implemented and evaluated/built (2026-12-21)**
+> **Status: module fixes implemented, built, and live-verified (2026-12-21)**
 > Scope: fix WebDesk session integration issues found during real-device
 > verification: settings inheritance, template directory fallback, and fcitx5
 > auto-start/supervision.
@@ -53,17 +53,27 @@
     templates = [ "webdesk" ];
   };
   ```
-- Full live re-login verification (auto-started fcitx5 + mozc) requires the
-  user-run `sudo nixos-rebuild switch` and next WebDesk login; the active
-  session at implementation time was verified with manually started fcitx5
-  (Phase 6/device report).
+- After the user applied the new generation and logged into `Misty WebDesk
+  (webdesk)` again:
+  - session launcher `/nix/store/s3d8mn...-misty-webdesk-session-webdesk`
+    launched compositor + `.fcitx5-wrapped` (pid 99727) + `webdesk-host`
+    (pid 99728);
+  - journal recorded `misty-webdesk-session: started IME .../fcitx5 (pid 99727)`;
+  - `MISTY_TEMPLATE_DIR` resolved to
+    `/nix/store/8zi6vv...-misty-webdesk-0.1.0/share/misty-webdesk/templates`;
+  - inherited Core settings (`MISTY_DRM_DEVICE=/dev/dri/card1`,
+    `MISTY_IME_CLIENTS=<fcitx5 ELF>`, `MISTY_TERMINAL`, ...) were active in
+    the session;
+  - `EXPECT_FCITX5=1 scripts/device-verify-webdesk.sh` returned
+    **`DEVICE VERIFY OK (0 warning(s))`**;
+  - auto-started fcitx5 + mozc accepted synthetic `a`, showed preedit `あ`,
+    committed with Enter, and Esc closed the overlay with errors 0.
 
 ## 3. Follow-up
 
-1. Apply `/home/luke/misty-webdesk-nixos#nixos-btw` via `sudo nixos-rebuild
-   switch`, restart Ly, log into WebDesk and confirm fcitx5 starts without
-   manual intervention.
-2. Consider `v0.1.1` tag after that live verification (do not move the
-   published `v0.1.0` tag).
-3. Remaining device checks: 2-output/hotplug, fractional scale, Waybar
+1. `v0.1.1` tag created on top of the verified fixes (`v0.1.0` remains
+   immutable at its original commit).
+2. Remaining device checks: 2-output/hotplug, fractional scale, Waybar
    coexistence, optional interactive peripheral tests.
+3. Keep `/home/luke/misty-webdesk-nixos` as the source of truth or copy it to
+   `/etc/nixos` so future rebuilds retain the WebDesk module settings.

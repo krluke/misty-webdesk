@@ -1,6 +1,22 @@
 # Changelog
 
-## 0.1.0 (unreleased; release tag after real device validation)
+## 0.1.1 (2026-12-21)
+
+### Fixed
+
+- NixOS `programs.mistyWebdesk` now merges `programs.misty.settings` under
+  WebDesk overrides, defaults `templateDir` to bundled WebDesk templates
+  instead of a potentially unrelated Core template directory, and adds
+  `autostartIme` (default true) to start/supervise fcitx5-with-addons when
+  `i18n.inputMethod` is configured for fcitx5.
+- `scripts/device-verify-webdesk.sh` uses Python 3 only (no Node.js on the
+  device) and recognizes the `.fcitx5-wrapped` process comm.
+- Verified live after user switch/re-login: auto-started fcitx5 + mozc
+  preedit/candidate/commit (`あ`), `EXPECT_FCITX5=1` device verification
+  `DEVICE VERIFY OK (0 warning(s))`, inherited Core settings and bundled
+  template path in the generated session launcher.
+
+## 0.1.0 (2026-12-21)
 
 ### Added
 
@@ -44,11 +60,6 @@
 
 ### Changed
 
-- NixOS `programs.mistyWebdesk` now merges `programs.misty.settings` under
-  WebDesk overrides, defaults `templateDir` to the bundled WebDesk templates
-  instead of an unrelated Core template directory, and adds
-  `autostartIme` (default true) to start/supervise fcitx5-with-addons from the
-  session wrapper when `i18n.inputMethod` is configured for fcitx5.
 - Host startup waits for the bridge token/endpoint under session supervision.
 - Host reconciles per-output layer surfaces on monitor hotplug.
 - `windows.moveToWorkspace` is implemented via `/api/window/flags`.
