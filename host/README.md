@@ -37,8 +37,24 @@ Useful options:
   Template's `/ui/webdesk/webdesk.json`
 - `--ui-base URL`: override the static Web UI base (default derives from the
   manifest URL or `http://127.0.0.1:$MISTY_BRIDGE_PORT/ui/webdesk/`)
+- `--check-manifest PATH_OR_URL`: validate a manifest without starting GTK
 - `--version`
 - `WEBDESK_DEBUG=1`: enable WebKit console messages on stdout
+
+The host waits briefly for `$XDG_RUNTIME_DIR/misty-bridge-token` when started
+from a session wrapper. Monitor `items-changed` events reconcile per-output
+layer surfaces as outputs are added or removed.
+
+Nix users can build/install through the repository flake:
+
+```sh
+nix build .#misty-webdesk
+```
+
+and enable supervised Ly/greetd sessions with `programs.mistyWebdesk` (see
+`nix/module.nix`). The wrapper starts the Misty compositor, waits for the
+bridge to answer, launches the host, restarts it if it exits, and tears both
+down when the session ends.
 
 Nested-Wayland test note: under a nested **winit** Misty session the parent EGL
 stack lacks `EGL_WL_bind_wayland_display`; for the Phase 1 nested smoke test the
@@ -47,11 +63,15 @@ DMA-BUF renderer in production; verify the default path on the real DRM backend.
 
 ## Current limitations (Phase 1)
 
-- The reference Template's Web UI is an HTML/CSS/ES-module prototype; the TS
-  workspace/build pipeline and browser mock server are Phase 2 work.
-- Host supervision (systemd user service / Ly session wrapper) is Phase 2.
+- The reference Template's layout policy is built from
+  `src/template/layout.ts` via `npm run build:template`; the Web UI remains an
+  ES-module prototype with browser mock + auto-reload dev server
+  (`npm run dev`).
+- Host supervision is provided by the NixOS module session wrapper; a systemd
+  user service variant and real Ly boot verification remain for the device
+  validation pass.
 - The overlay surface currently lands below the top panel's exclusive zone
   (`y=40`); that is acceptable for the reference layout but should be reviewed
   when final surface geometry is specified.
-- Real DRM output, DMA-BUF rendering, fractional scale and multi-output
-  hotplug verification remain for the device validation pass.
+- Real DRM output, WebKitGTK DMA-BUF rendering, fractional scale and real
+  multi-output hotplug verification remain for the device validation pass.

@@ -1,3 +1,4 @@
 # Local build artifacts
 /spike/webkitgtk/webdesk-spike
 /host/target/
+/node_modules/

@@ -1,0 +1,17 @@
+{
+  "name": "misty-webdesk",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "npm run build:template && npm run build:sdk",
+    "build:template": "tsc -p src/template/tsconfig.json",
+    "build:sdk": "bash scripts/sync-sdk.sh",
+    "dev": "node scripts/dev-server.mjs",
+    "test": "node --test sdk/test.mjs tests/layout.test.mjs",
+    "check": "bash scripts/check.sh"
+  },
+  "devDependencies": {
+    "typescript": "^5.9.3"
+  }
+}

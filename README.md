@@ -7,18 +7,20 @@ HTML / CSS / JavaScript / TypeScript で構築するためのプロジェクト�
 デスクトップの見た目・アニメーション・操作感を、Misty の宣言的なウィンドウ配置と
 レイアウト契約に結び付け、統一感のある computing environment を作ることを目的とします。
 
-> **Status: Phase 1 vertical-slice prototype**
-> Misty Core の汎用 primitive (Template 制御チャネル、`state-changed`、layer-shell
-> フォーカス解放、`/ui` Web MIME)、Rust 製 `webdesk-host`、参照 `webdesk` Template、
-> Web UI、SDK/mock を実装し、ネストした Misty 上で縦切り動作と fcitx5+mozc IME を
-> 検証しました。実機 DRM・DMA-BUF・NixOS パッケージ/監督は Phase 2 以降です。
-> 本文中の将来構成・コマンド・API 名は断りがない限り実装予定を示します。
+> **Status: Phase 2 prototype (UX, dev workflow, Nix packaging)**
+> Phase 1 の Misty Core primitive、Rust `webdesk-host`、参照 `webdesk` Template、SDK/mock、
+> 縦切り検証に加え、Phase 2 で TypeScript の Template ビルド、ブラウザ mock + 自動リロード
+> 開発サーバー、テーマ/モーショントークン、マルチ出力レイアウト、host の manifest 検証・
+> トークン待機・出力 hotplug 対応、Nix flake パッケージと `programs.mistyWebdesk`
+> セッション監督を追加しました。実機 DRM/DMA-BUF/実 fcitx5 の最終検証は実機セッションで
+> 実施予定です。
 >
 > Design docs: [host protocol](docs/protocol.md) /
 > [template manifest](docs/manifest.md) /
 > [security model](docs/security.md) /
 > [Phase 0 engine spike report](docs/spike-report.md) /
-> [Phase 1 progress report](docs/phase1-report.md)
+> [Phase 1 progress report](docs/phase1-report.md) /
+> [Phase 2 progress report](docs/phase2-report.md)
 >
 > Related core project: [krluke/misty](https://github.com/krluke/misty)
 

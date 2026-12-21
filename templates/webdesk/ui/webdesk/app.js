@@ -52,6 +52,31 @@ function errorBanner(text) {
   return el("div", { class: "error-banner", text });
 }
 
+function applyVisualContext(snapshot) {
+  const theme = snapshot && snapshot.theme && snapshot.theme.global;
+  if (theme && typeof theme === "object") {
+    const vars = {
+      accent: "--accent",
+      text: "--text",
+      muted: "--muted",
+      background: "--bg",
+      panel: "--panel",
+      panelAlt: "--panel-2",
+      border: "--border",
+      radius: "--radius",
+      font: "--sans",
+    };
+    for (const [key, cssVar] of Object.entries(vars)) {
+      const value = theme[key];
+      if (typeof value === "string" && value.length > 0 && value.length < 200) {
+        document.documentElement.style.setProperty(cssVar, value);
+      }
+    }
+  }
+  const reduced = !!(snapshot && snapshot.motion && snapshot.motion.reducedMotion);
+  document.documentElement.classList.toggle("reduce-motion", reduced);
+}
+
 function renderPanel() {
   const brand = el("div", { class: "brand" }, ["Misty", el("span", { text: "WebDesk" })]);
   const workspaces = el("div", { class: "ws-group group" });
@@ -115,6 +140,7 @@ function renderPanel() {
 
   w.onState((snapshot) => {
     if (!snapshot) return;
+    applyVisualContext(snapshot);
     currentLayout = layoutOf(snapshot);
     const activeWs = activeWorkspace(snapshot);
     const used = new Set((snapshot.workspaces && snapshot.workspaces.used) || [activeWs]);
@@ -298,6 +324,7 @@ function renderOverlay() {
   w.onState((next) => {
     snapshot = next;
     if (!snapshot) return;
+    applyVisualContext(snapshot);
     currentLayout = layoutOf(snapshot);
     const activeWs = activeWorkspace(snapshot);
     const used = new Set((snapshot.workspaces && snapshot.workspaces.used) || [activeWs]);

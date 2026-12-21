@@ -4,7 +4,6 @@ mod manifest;
 use bridge::{BridgeClient, BridgeConfig, BridgeError, Mirror};
 use gtk4 as gtk;
 use gtk4_layer_shell::LayerShell;
-use gtk::prelude::*;
 use manifest::{derive_ui_base, resolve_page_url, Manifest, SurfaceSpec};
 use serde_json::{json, Value};
 use std::{
@@ -248,7 +247,7 @@ fn broadcast_state(rc: &Rc<RefCell<AppState>>) {
     }
 }
 
-fn matching_monitors(spec: &SurfaceSpec) -> Vec<(Option<gtk::gdk::Monitor>, String)> {
+fn raw_monitors() -> Vec<(Option<gtk::gdk::Monitor>, String)> {
     let mut all: Vec<(Option<gtk::gdk::Monitor>, String)> = Vec::new();
     if let Some(display) = gtk::gdk::Display::default() {
         let monitors = display.monitors();
@@ -261,6 +260,11 @@ fn matching_monitors(spec: &SurfaceSpec) -> Vec<(Option<gtk::gdk::Monitor>, Stri
             }
         }
     }
+    all
+}
+
+fn matching_monitors(spec: &SurfaceSpec) -> Vec<(Option<gtk::gdk::Monitor>, String)> {
+    let mut all = raw_monitors();
     if all.is_empty() {
         all.push((None, String::new()));
     }
@@ -270,6 +274,100 @@ fn matching_monitors(spec: &SurfaceSpec) -> Vec<(Option<gtk::gdk::Monitor>, Stri
         all.into_iter()
             .filter(|(_, name)| name == &spec.output)
             .collect()
+    }
+}
+
+fn attach_monitor_watcher(rc: &Rc<RefCell<AppState>>) {
+    let Some(display) = gtk::gdk::Display::default() else {
+        return;
+    };
+    let monitors = display.monitors();
+    let weak = Rc::downgrade(rc);
+    monitors.connect_items_changed(move |_model, _position, _removed, _added| {
+        let Some(rc) = weak.upgrade() else {
+            return;
+        };
+        glib::idle_add_local_once(move || reconcile_monitors(&rc));
+    });
+}
+
+fn reconcile_monitors(rc: &Rc<RefCell<AppState>>) {
+    let monitors = raw_monitors();
+    if monitors.is_empty() {
+        return;
+    }
+    let names: Vec<String> = monitors.iter().map(|(_, name)| name.clone()).collect();
+    let surfaces: Vec<(usize, SurfaceSpec, bool)> = {
+        let st = rc.borrow();
+        st.shared
+            .manifest
+            .surfaces
+            .iter()
+            .enumerate()
+            .map(|(idx, spec)| {
+                let visible = *st.surface_visible.get(&spec.id).unwrap_or(&spec.visible);
+                (idx, spec.clone(), visible)
+            })
+            .collect()
+    };
+    for (surface_idx, spec, visible) in surfaces {
+        if !visible {
+            continue;
+        }
+        let desired: Vec<String> = if spec.output == "*" {
+            names.clone()
+        } else if names.iter().any(|n| n == &spec.output) {
+            vec![spec.output.clone()]
+        } else {
+            Vec::new()
+        };
+        let existing: Vec<String> = {
+            let st = rc.borrow();
+            st.views
+                .iter()
+                .filter(|v| v.surface_idx == surface_idx)
+                .map(|v| v.output.clone())
+                .collect()
+        };
+        // Remove views whose output disappeared.
+        let stale: Vec<u64> = {
+            let st = rc.borrow();
+            st.views
+                .iter()
+                .filter(|v| v.surface_idx == surface_idx && !desired.contains(&v.output))
+                .map(|v| v.id)
+                .collect()
+        };
+        if !stale.is_empty() {
+            let removed: Vec<ViewEntry> = {
+                let mut st = rc.borrow_mut();
+                let mut keep = Vec::new();
+                let mut removed = Vec::new();
+                for view in st.views.drain(..) {
+                    if stale.contains(&view.id) {
+                        removed.push(view);
+                    } else {
+                        keep.push(view);
+                    }
+                }
+                st.views = keep;
+                removed
+            };
+            for view in removed {
+                eprintln!(
+                    "webdesk-host: output removed; closing surface id={} output={:?}",
+                    view.surface_id, view.output
+                );
+                view.window.destroy();
+            }
+        }
+        // Create views for newly appeared outputs.
+        for (monitor, output) in monitors.clone() {
+            if !desired.contains(&output) || existing.contains(&output) {
+                continue;
+            }
+            create_view(rc, surface_idx, monitor, output);
+        }
     }
 }
 
@@ -756,43 +854,117 @@ fn execute_bridge_command(
     }
 }
 
-fn parse_cli() -> (Option<String>, Option<String>, bool) {
-    let mut manifest = None;
-    let mut ui_base = None;
-    let mut version = false;
+struct Cli {
+    manifest: Option<String>,
+    ui_base: Option<String>,
+    version: bool,
+    check_manifest: Option<String>,
+}
+
+fn parse_cli() -> Cli {
+    let mut cli = Cli {
+        manifest: None,
+        ui_base: None,
+        version: false,
+        check_manifest: None,
+    };
     let mut args = env::args().skip(1);
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--help" | "-h" => {
                 println!(
-                    "usage: webdesk-host [--manifest PATH_OR_URL] [--ui-base URL] [--version]\n\n\
+                    "usage: webdesk-host [--manifest PATH_OR_URL] [--ui-base URL] [--version]\n\
+                     \x20      webdesk-host --check-manifest PATH_OR_URL\n\n\
                      Environment:\n  MISTY_BRIDGE_PORT / MISTY_BRIDGE_URL  Misty bridge endpoint\n  MISTY_BRIDGE_TOKEN                     bridge token (or XDG_RUNTIME_DIR/misty-bridge-token)"
                 );
                 std::process::exit(0);
             }
-            "--version" => version = true,
-            "--manifest" => manifest = args.next(),
-            "--ui-base" => ui_base = args.next(),
+            "--version" => cli.version = true,
+            "--manifest" => cli.manifest = args.next(),
+            "--ui-base" => cli.ui_base = args.next(),
+            "--check-manifest" => cli.check_manifest = args.next(),
             other => {
                 eprintln!("webdesk-host: unknown argument {other:?} (try --help)");
                 std::process::exit(2);
             }
         }
     }
-    (manifest, ui_base, version)
+    cli
+}
+
+fn check_manifest_source(source: &str) -> Result<(), String> {
+    let text = if source.contains("://") {
+        let response = ureq::get(source)
+            .call()
+            .map_err(|e| format!("fetch {source}: {e}"))?;
+        response
+            .into_string()
+            .map_err(|e| format!("read {source}: {e}"))?
+    } else {
+        std::fs::read_to_string(source).map_err(|e| format!("read {source}: {e}"))?
+    };
+    let manifest = Manifest::parse(&text).map_err(|errors| errors.join("; "))?;
+    println!(
+        "OK: manifest version {} with {} surface(s): {}",
+        manifest.version,
+        manifest.surfaces.len(),
+        manifest
+            .surfaces
+            .iter()
+            .map(|s| s.id.as_str())
+            .collect::<Vec<_>>()
+            .join(", ")
+    );
+    Ok(())
 }
 
 fn main() {
-    let (manifest_arg, ui_base_arg, version) = parse_cli();
-    if version {
+    let cli = parse_cli();
+    if cli.version {
         println!("webdesk-host {}", env!("CARGO_PKG_VERSION"));
         return;
     }
-    let config = match BridgeConfig::from_env() {
-        Ok(cfg) => cfg,
-        Err(err) => {
-            eprintln!("webdesk-host: {err}");
+    if let Some(source) = cli.check_manifest.as_deref() {
+        if let Err(err) = check_manifest_source(source) {
+            eprintln!("webdesk-host: invalid manifest: {err}");
             std::process::exit(2);
+        }
+        return;
+    }
+    let manifest_arg = cli.manifest;
+
+    // In a session wrapper the token file may appear shortly after the
+    // compositor starts. Wait for it instead of exiting immediately.
+    let config = {
+        let token_from_env = env::var("MISTY_BRIDGE_TOKEN")
+            .map(|v| !v.is_empty())
+            .unwrap_or(false);
+        let mut last_err = String::new();
+        let mut found = None;
+        for attempt in 0..100 {
+            match BridgeConfig::from_env() {
+                Ok(cfg) => {
+                    found = Some(cfg);
+                    break;
+                }
+                Err(err) => {
+                    last_err = err;
+                    if token_from_env {
+                        break;
+                    }
+                    if attempt == 0 {
+                        eprintln!("webdesk-host: waiting for bridge token file");
+                    }
+                    thread::sleep(Duration::from_millis(200));
+                }
+            }
+        }
+        match found {
+            Some(cfg) => cfg,
+            None => {
+                eprintln!("webdesk-host: {last_err}");
+                std::process::exit(2);
+            }
         }
     };
     let client = BridgeClient::new(config.clone());
@@ -852,7 +1024,9 @@ fn main() {
         .as_deref()
         .filter(|s| s.contains("://"))
         .map(|s| s.to_string());
-    let ui_base = ui_base_arg.unwrap_or_else(|| derive_ui_base(manifest_source.as_deref(), &config.base));
+    let ui_base = cli
+        .ui_base
+        .unwrap_or_else(|| derive_ui_base(manifest_source.as_deref(), &config.base));
 
     let mirror = Mirror::new();
     mirror.refresh_full(&client);
@@ -953,6 +1127,7 @@ fn main() {
                     }
                 }
             }
+            attach_monitor_watcher(&rc);
             let poll_rc = rc.clone();
             glib::timeout_add_local(Duration::from_millis(30), move || {
                 poll_worker_replies(&poll_rc);

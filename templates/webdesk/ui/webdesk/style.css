@@ -15,6 +15,13 @@
 }
 
 * { box-sizing: border-box; }
+html.reduce-motion *,
+html.reduce-motion *::before,
+html.reduce-motion *::after {
+  animation: none !important;
+  transition: none !important;
+  scroll-behavior: auto !important;
+}
 html, body {
   margin: 0;
   height: 100%;
