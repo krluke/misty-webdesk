@@ -33,8 +33,9 @@
 - Host child process tree: WebKitWebProcess x3, WebKitNetworkProcess x1;
   bridge token absent from child environments/cmdlines; no DMA-BUF disable flag.
 - `scripts/device-verify-webdesk.sh` result on the live session:
-  **`DEVICE VERIFY OK`** (only warning at that moment was fcitx5 not yet
-  started; see §4).
+  initial run **`DEVICE VERIFY OK`** (warning: fcitx5 not yet started), then
+  after starting fcitx5 a final `EXPECT_FCITX5=1` run returned
+  **`DEVICE VERIFY OK (0 warning(s))`** with fcitx5 pid detected.
 
 ## 3. UI / interactions
 
