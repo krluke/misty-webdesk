@@ -92,8 +92,11 @@ Reference UI rendered correctly on DRM (captured via `grim`):
   disconnected), so **2-output / physical hotplug** was not exercised.
 - **Fractional scale** (e.g. `MISTY_SCALE=1.25`) was not re-login tested in this
   session; scale 1.0 verified.
-- fcitx5 is not auto-started by the WebDesk session wrapper; users must start it
-  via their session/autostart mechanism (or a future module option).
+- fcitx5 was started manually during this verification session because the
+  running session wrapper predated commit `070db54`, which adds
+  `programs.mistyWebdesk.autostartIme` (default true) for `i18n.inputMethod`
+  fcitx5 sessions. A re-login verification after applying that generation is
+  still needed to confirm automatic startup.
 - Real-session interactive denial tests for file picker/print/new-window were
   covered by nested E2E probe; not manually re-triggered on DRM.
 - WebGL/Canvas rich content was verified in nested E2E under CSP; not visually

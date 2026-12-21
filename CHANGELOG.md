@@ -44,6 +44,11 @@
 
 ### Changed
 
+- NixOS `programs.mistyWebdesk` now merges `programs.misty.settings` under
+  WebDesk overrides, defaults `templateDir` to the bundled WebDesk templates
+  instead of an unrelated Core template directory, and adds
+  `autostartIme` (default true) to start/supervise fcitx5-with-addons from the
+  session wrapper when `i18n.inputMethod` is configured for fcitx5.
 - Host startup waits for the bridge token/endpoint under session supervision.
 - Host reconciles per-output layer surfaces on monitor hotplug.
 - `windows.moveToWorkspace` is implemented via `/api/window/flags`.

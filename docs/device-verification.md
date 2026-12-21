@@ -70,14 +70,17 @@ Run these in the active WebDesk session:
    layout revision/state.
 3. **Workspace / windows**: click workspace buttons and a window row in the
    overview; workspace/window focus changes through Misty.
-4. **Launcher / IME**: if fcitx5 is not already running in the session, start
-   the system wrapper with the session environment
-   (`WAYLAND_DISPLAY=wayland-misty-0 XDG_RUNTIME_DIR=/run/user/$(id -u)`,
-   `GTK_IM_MODULE=fcitx`, `QT_IM_MODULE=fcitx`, `XMODIFIERS=@im=fcitx`, and
-   `fcitx5 -d` from `/run/current-system/sw/bin/fcitx5`). Focus the overlay
-   search field, switch to mozc (`fcitx5-remote -s mozc`), type Japanese
-   (composition/preedit/commit), and verify the candidate popup and Enter
-   commit. Verify Esc does not leave a stuck keyboard grab.
+4. **Launcher / IME**: the WebDesk session wrapper auto-starts the configured
+   `i18n.inputMethod` fcitx5 package when `programs.mistyWebdesk.autostartIme`
+   is true (default). Confirm `fcitx5` / `.fcitx5-wrapped` is running after
+   login; if it is not, start the system wrapper manually with the session
+   environment (`WAYLAND_DISPLAY=wayland-misty-0`,
+   `XDG_RUNTIME_DIR=/run/user/$(id -u)`, `GTK_IM_MODULE=fcitx`,
+   `QT_IM_MODULE=fcitx`, `XMODIFIERS=@im=fcitx`, `fcitx5 -D` from
+   `/run/current-system/sw/bin/fcitx5`). Focus the overlay search field, switch
+   to mozc (`fcitx5-remote -s mozc`), type Japanese (composition/preedit/commit),
+   and verify the candidate popup and Enter commit. Verify Esc does not leave a
+   stuck keyboard grab.
 5. **Host supervision**: from a terminal run `pkill -x webdesk-host`; the
    session wrapper restarts the host within a couple of seconds and the
    background/panel return. Misty windows and keybinds stay alive throughout.

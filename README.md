@@ -34,6 +34,7 @@ HTML / CSS / JavaScript / TypeScript で構築するためのプロジェクト�
 > [Phase 4 progress report](docs/phase4-report.md) /
 > [Phase 5 progress report](docs/phase5-report.md) /
 > [Phase 6 progress report](docs/phase6-report.md) /
+> [Phase 7 progress report](docs/phase7-report.md) /
 > [device verification procedure](docs/device-verification.md) /
 > [device verification report](docs/device-verification-report.md) /
 > [CHANGELOG](CHANGELOG.md)
