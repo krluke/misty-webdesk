@@ -43,8 +43,8 @@ EXPECT_FCITX5=1           # require fcitx5 to be running
 WEBDESK_TEMPLATE=webdesk  # expected active template (default)
 ```
 
-The script never prints the bridge token and never modifies the session. It
-checks:
+The script requires `curl` and `python3` (no Node.js needed on the device). It
+never prints the bridge token and never modifies the session. It checks:
 
 - bridge `/api/version`, active template `webdesk`, published template layout;
 - `/api/outputs` usable area (`usableY > 0`, panel reservation);
@@ -70,10 +70,14 @@ Run these in the active WebDesk session:
    layout revision/state.
 3. **Workspace / windows**: click workspace buttons and a window row in the
    overview; workspace/window focus changes through Misty.
-4. **Launcher / IME**: focus the overlay search field, switch to fcitx5 + mozc,
-   type Japanese (composition/preedit/commit), press Enter to launch the first
-   filtered app. Verify preedit/commit and that Esc does not leave a stuck
-   keyboard grab.
+4. **Launcher / IME**: if fcitx5 is not already running in the session, start
+   the system wrapper with the session environment
+   (`WAYLAND_DISPLAY=wayland-misty-0 XDG_RUNTIME_DIR=/run/user/$(id -u)`,
+   `GTK_IM_MODULE=fcitx`, `QT_IM_MODULE=fcitx`, `XMODIFIERS=@im=fcitx`, and
+   `fcitx5 -d` from `/run/current-system/sw/bin/fcitx5`). Focus the overlay
+   search field, switch to mozc (`fcitx5-remote -s mozc`), type Japanese
+   (composition/preedit/commit), and verify the candidate popup and Enter
+   commit. Verify Esc does not leave a stuck keyboard grab.
 5. **Host supervision**: from a terminal run `pkill -x webdesk-host`; the
    session wrapper restarts the host within a couple of seconds and the
    background/panel return. Misty windows and keybinds stay alive throughout.

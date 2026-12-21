@@ -25,7 +25,7 @@ warn() { echo "WARN: $1" >&2; WARNS=$((WARNS + 1)); }
 pass() { echo "PASS: $1"; }
 info() { echo "INFO: $1"; }
 
-for cmd in curl node; do
+for cmd in curl python3; do
   if ! command -v "$cmd" >/dev/null 2>&1; then
     echo "FAIL: missing required command: $cmd" >&2
     exit 2
@@ -84,19 +84,25 @@ if [ -z "$version" ]; then
   fail "bridge API did not answer at $BASE (is the Misty session active?)"
   exit 1
 fi
-printf '%s' "$version" | node -e '
-  let s = ""; process.stdin.on("data", d => s += d).on("end", () => {
-    const j = JSON.parse(s);
-    console.log(`INFO: misty api=${j.api} apiVersion=${j.apiVersion} compositor=${j.compositor}`);
-    process.exit(j.api === "1" ? 0 : 1);
-  });' || fail "unexpected Misty API major"
-if [ "$FAILS" -eq 0 ]; then pass "Misty bridge API reachable (token not printed)"; fi
+if printf '%s' "$version" | python3 -c '
+import json, sys
+j = json.load(sys.stdin)
+print("INFO: misty api=%s apiVersion=%s compositor=%s" % (j.get("api"), j.get("apiVersion"), j.get("compositor")))
+sys.exit(0 if j.get("api") == "1" else 1)
+'; then
+  pass "Misty bridge API reachable (token not printed)"
+else
+  fail "unexpected Misty API major"
+fi
 
 templates="$(api /api/templates || true)"
-active="$(printf '%s' "$templates" | node -e '
-  let s = ""; process.stdin.on("data", d => s += d).on("end", () => {
-    try { process.stdout.write(String(JSON.parse(s).active ?? "")); } catch {}
-  });' 2>/dev/null || true)"
+active="$(printf '%s' "$templates" | python3 -c '
+import json, sys
+try:
+    print(json.load(sys.stdin).get("active") or "", end="")
+except Exception:
+    pass
+' 2>/dev/null || true)"
 if [ "$active" = "$EXPECTED_TEMPLATE" ]; then
   pass "active template is $active"
 else
@@ -104,14 +110,15 @@ else
 fi
 
 template_state="$(api /api/template/state || true)"
-if printf '%s' "$template_state" | node -e '
-  let s = ""; process.stdin.on("data", d => s += d).on("end", () => {
-    try {
-      const j = JSON.parse(s);
-      const layout = j.state && j.state.layout;
-      process.exit(layout && typeof layout.mode === "string" ? 0 : 1);
-    } catch { process.exit(1); }
-  });'; then
+if printf '%s' "$template_state" | python3 -c '
+import json, sys
+try:
+    j = json.load(sys.stdin)
+    layout = (j.get("state") or {}).get("layout")
+    sys.exit(0 if isinstance(layout, dict) and isinstance(layout.get("mode"), str) else 1)
+except Exception:
+    sys.exit(1)
+'; then
   pass "Template publishes layout state"
 else
   fail "Template state missing layout.mode: $template_state"
@@ -119,47 +126,86 @@ fi
 
 echo "== outputs and layer surfaces =="
 outputs="$(api /api/outputs || true)"
-printf '%s' "$outputs" | node -e '
-  const expected = process.env.EXPECT_OUTPUTS ? Number(process.env.EXPECT_OUTPUTS) : 0;
-  const expectScale = process.env.EXPECT_SCALE || "";
-  let s = ""; process.stdin.on("data", d => s += d).on("end", () => {
-    try {
-      const list = JSON.parse(s);
-      let failed = false;
-      if (!Array.isArray(list) || list.length === 0) { console.error("FAIL: no outputs reported"); process.exit(1); }
-      if (expected && list.length < expected) { console.error(`FAIL: only ${list.length} output(s), expected >= ${expected}`); failed = true; }
-      if (expectScale && !list.some(o => String(o.scale).startsWith(expectScale))) { console.error(`FAIL: no output with scale ${expectScale}`); failed = true; }
-      for (const o of list) {
-        console.log(`INFO: output ${o.name} ${o.w}x${o.h} scale=${o.scale} usableY=${o.usableY} usableH=${o.usableH} active=${o.active}`);
-        if (!(Number(o.usableY) > 0)) { console.error(`FAIL: output ${o.name} usableY not reserved by panel: ${o.usableY}`); failed = true; }
-      }
-      process.exit(failed ? 1 : 0);
-    } catch (e) { console.error("FAIL: invalid /api/outputs JSON:", e.message); process.exit(1); }
-  });' && pass "outputs report panel usable area" || fail "output/scale check failed"
+if OUTPUTS_JSON="$outputs" python3 <<'PY'
+import json, os, sys
+
+expected = int(os.environ["EXPECT_OUTPUTS"]) if os.environ.get("EXPECT_OUTPUTS") else 0
+expect_scale = os.environ.get("EXPECT_SCALE", "")
+try:
+    data = json.loads(os.environ.get("OUTPUTS_JSON", ""))
+except Exception as exc:
+    print(f"FAIL: invalid /api/outputs JSON: {exc}", file=sys.stderr)
+    sys.exit(1)
+if not isinstance(data, list) or not data:
+    print("FAIL: no outputs reported", file=sys.stderr)
+    sys.exit(1)
+failed = False
+if expected and len(data) < expected:
+    print(f"FAIL: only {len(data)} output(s), expected >= {expected}", file=sys.stderr)
+    failed = True
+if expect_scale and not any(str(o.get("scale", "")).startswith(expect_scale) for o in data):
+    print(f"FAIL: no output with scale {expect_scale}", file=sys.stderr)
+    failed = True
+for out in data:
+    print(
+        f"INFO: output {out.get('name')} {out.get('w')}x{out.get('h')} "
+        f"scale={out.get('scale')} usableY={out.get('usableY')} "
+        f"usableH={out.get('usableH')} active={out.get('active')}"
+    )
+    if not (float(out.get("usableY") or 0) > 0):
+        print(f"FAIL: output {out.get('name')} usableY not reserved by panel: {out.get('usableY')}", file=sys.stderr)
+        failed = True
+sys.exit(1 if failed else 0)
+PY
+then
+  pass "outputs report panel usable area"
+else
+  fail "output/scale check failed"
+fi
 
 layers="$(api /api/layers || true)"
-printf '%s' "$layers" | node -e '
-  let s = ""; process.stdin.on("data", d => s += d).on("end", () => {
-    try {
-      const list = JSON.parse(s);
-      const bg = list.filter(x => x.namespace === "webdesk-background");
-      const panel = list.filter(x => x.namespace === "webdesk-panel");
-      const overlay = list.filter(x => x.namespace === "webdesk-overlay");
-      console.log(`INFO: layers background=${bg.length} panel=${panel.length} overlay=${overlay.length}`);
-      let failed = false;
-      if (bg.length < 1) { console.error("FAIL: webdesk-background surface missing"); failed = true; }
-      if (panel.length < 1) { console.error("FAIL: webdesk-panel surface missing"); failed = true; }
-      for (const p of panel) {
-        if (p.layer !== "top") { console.error(`FAIL: panel layer is ${p.layer}`); failed = true; }
-        if (Number(p.exclusive_zone) !== 40) { console.error(`FAIL: panel exclusive_zone is ${p.exclusive_zone} (expected 40)`); failed = true; }
-        if (Number(p.h) !== 40) { console.error(`FAIL: panel height is ${p.h} (expected 40)`); failed = true; }
-      }
-      process.exit(failed ? 1 : 0);
-    } catch (e) { console.error("FAIL: invalid /api/layers JSON:", e.message); process.exit(1); }
-  });' && pass "reference background + top panel surfaces present" || fail "layer surface check failed"
+if LAYERS_JSON="$layers" python3 <<'PY'
+import json, os, sys
+
+try:
+    data = json.loads(os.environ.get("LAYERS_JSON", ""))
+except Exception as exc:
+    print(f"FAIL: invalid /api/layers JSON: {exc}", file=sys.stderr)
+    sys.exit(1)
+if not isinstance(data, list):
+    print("FAIL: /api/layers is not a list", file=sys.stderr)
+    sys.exit(1)
+bg = [x for x in data if x.get("namespace") == "webdesk-background"]
+panel = [x for x in data if x.get("namespace") == "webdesk-panel"]
+overlay = [x for x in data if x.get("namespace") == "webdesk-overlay"]
+print(f"INFO: layers background={len(bg)} panel={len(panel)} overlay={len(overlay)}")
+failed = False
+if len(bg) < 1:
+    print("FAIL: webdesk-background surface missing", file=sys.stderr)
+    failed = True
+if len(panel) < 1:
+    print("FAIL: webdesk-panel surface missing", file=sys.stderr)
+    failed = True
+for p in panel:
+    if p.get("layer") != "top":
+        print(f"FAIL: panel layer is {p.get('layer')}", file=sys.stderr)
+        failed = True
+    if int(p.get("exclusive_zone", 0)) != 40:
+        print(f"FAIL: panel exclusive_zone is {p.get('exclusive_zone')} (expected 40)", file=sys.stderr)
+        failed = True
+    if int(p.get("h", 0)) != 40:
+        print(f"FAIL: panel height is {p.get('h')} (expected 40)", file=sys.stderr)
+        failed = True
+sys.exit(1 if failed else 0)
+PY
+then
+  pass "reference background + top panel surfaces present"
+else
+  fail "layer surface check failed"
+fi
 
 echo "== host process tree / token and DMA-BUF isolation =="
-HOST_PID="$(pgrep -u "$(id -u)" -x webdesk-host 2>/dev/null | head -1 || true)"
+HOST_PID="$(pgrep -u "$(id -u)" -f '/webdesk-host([[:space:]]|$)' 2>/dev/null | head -1 || true)"
 if [ -z "$HOST_PID" ]; then
   fail "webdesk-host process not found for user $(id -un)"
 else
@@ -179,50 +225,69 @@ else
   if tr '\0' ' ' <"/proc/$HOST_PID/cmdline" 2>/dev/null | grep -Fq -- "$TOKEN"; then
     fail "bridge token appears in host command line"
   fi
-  if HOST_ROOT="$HOST_PID" BRIDGE_TOKEN="$TOKEN" node <<'NODE'
-const fs = require("fs");
-const root = Number(process.env.HOST_ROOT);
-const token = process.env.BRIDGE_TOKEN;
-const procs = new Map();
-for (const name of fs.readdirSync("/proc")) {
-  if (!/^[0-9]+$/.test(name)) continue;
-  try {
-    const stat = fs.readFileSync(`/proc/${name}/stat`, "utf8");
-    const rest = stat.slice(stat.lastIndexOf(")") + 2).trim().split(/\s+/);
-    procs.set(Number(name), Number(rest[1]));
-  } catch (_) {}
-}
-const tree = new Set([root]);
-let changed = true;
-while (changed) {
-  changed = false;
-  for (const [pid, ppid] of procs) {
-    if (!tree.has(pid) && tree.has(ppid)) { tree.add(pid); changed = true; }
-  }
-}
-let webProcesses = 0, networkProcesses = 0, failed = false;
-for (const pid of tree) {
-  if (pid === root) continue;
-  let comm = "", cmd = "", env = "";
-  try { comm = fs.readFileSync(`/proc/${pid}/comm`, "utf8").trim(); } catch (_) {}
-  try { cmd = fs.readFileSync(`/proc/${pid}/cmdline`, "utf8").replace(/\0/g, " "); } catch (_) {}
-  try { env = fs.readFileSync(`/proc/${pid}/environ`, "utf8"); } catch (_) {}
-  if (comm.startsWith("WebKitWebProces")) webProcesses++;
-  if (comm.startsWith("WebKitNetworkPr")) networkProcesses++;
-  if (cmd.includes(token) || env.includes(token)) {
-    console.error(`FAIL: bridge token inherited by child pid=${pid} comm=${comm}`);
-    failed = true;
-  }
-  if (env.includes("WEBKIT_DISABLE_DMABUF_RENDERER=1")) {
-    console.error(`FAIL: WebKit child pid=${pid} has DMA-BUF renderer disabled`);
-    failed = true;
-  }
-}
-if (webProcesses < 1) { console.error("FAIL: no WebKitWebProcess child found"); failed = true; }
-if (networkProcesses < 1) { console.error("FAIL: no WebKitNetworkProcess child found"); failed = true; }
-console.log(`INFO: host descendants web_processes=${webProcesses} network_processes=${networkProcesses}`);
-process.exit(failed ? 1 : 0);
-NODE
+  if HOST_ROOT="$HOST_PID" BRIDGE_TOKEN="$TOKEN" python3 <<'PY'
+import os, sys
+
+root = int(os.environ["HOST_ROOT"])
+token = os.environ["BRIDGE_TOKEN"].encode()
+procs = {}
+for name in os.listdir("/proc"):
+    if not name.isdigit():
+        continue
+    try:
+        stat = open(f"/proc/{name}/stat", "r", encoding="utf-8", errors="replace").read()
+        rest = stat[stat.rfind(")") + 2:].split()
+        procs[int(name)] = int(rest[1])
+    except Exception:
+        pass
+tree = {root}
+changed = True
+while changed:
+    changed = False
+    for pid, ppid in procs.items():
+        if pid not in tree and ppid in tree:
+            tree.add(pid)
+            changed = True
+web_processes = 0
+network_processes = 0
+failed = False
+for pid in tree:
+    if pid == root:
+        continue
+    comm = ""
+    cmd = b""
+    env = b""
+    try:
+        comm = open(f"/proc/{pid}/comm", "r", encoding="utf-8", errors="replace").read().strip()
+    except Exception:
+        pass
+    try:
+        cmd = open(f"/proc/{pid}/cmdline", "rb").read().replace(b"\0", b" ")
+    except Exception:
+        pass
+    try:
+        env = open(f"/proc/{pid}/environ", "rb").read()
+    except Exception:
+        pass
+    if comm.startswith("WebKitWebProces"):
+        web_processes += 1
+    if comm.startswith("WebKitNetworkPr"):
+        network_processes += 1
+    if token in cmd or token in env:
+        print(f"FAIL: bridge token inherited by child pid={pid} comm={comm}", file=sys.stderr)
+        failed = True
+    if b"WEBKIT_DISABLE_DMABUF_RENDERER=1" in env:
+        print(f"FAIL: WebKit child pid={pid} has DMA-BUF renderer disabled", file=sys.stderr)
+        failed = True
+if web_processes < 1:
+    print("FAIL: no WebKitWebProcess child found", file=sys.stderr)
+    failed = True
+if network_processes < 1:
+    print("FAIL: no WebKitNetworkProcess child found", file=sys.stderr)
+    failed = True
+print(f"INFO: host descendants web_processes={web_processes} network_processes={network_processes}")
+sys.exit(1 if failed else 0)
+PY
   then
     pass "bridge token is absent from host children; WebKit engine processes found"
   else

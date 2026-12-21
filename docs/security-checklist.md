@@ -17,8 +17,10 @@ is listed in `docs/device-verification.md`.
   and the unit test for `BridgeConfig` `Debug` redaction).
 - [x] **PASS (automated)** — `BridgeConfig` debug formatting redacts token
   (`bridge_config_debug_redacts_token`).
-- [ ] **PENDING (device)** — run `scripts/device-verify-webdesk.sh` on the real
-  session; it checks host children and command lines without printing the token.
+- [x] **PASS (device)** — `scripts/device-verify-webdesk.sh` on the real WebDesk
+  DRM session returned `DEVICE VERIFY OK` (host children, token absence, WebKit
+  processes, dedicated profile dirs; token not printed). See
+  `docs/device-verification-report.md`.
 
 ## 2. Origin, navigation, and network policy
 
@@ -87,8 +89,9 @@ is listed in `docs/device-verification.md`.
 - [x] **PASS (automated)** — reference panel uses static background gradients;
   nested idle host CPU measured ~2.2% (performance regression guard in Phase 3
   report).
-- [ ] **PENDING (device)** — NixOS session wrapper real Ly boot and host restart
-  supervision check.
+- [x] **PASS (device)** — NixOS `programs.mistyWebdesk` session wrapper launched
+  `Misty WebDesk (webdesk)` from Ly, and killing `webdesk-host` restarted it with
+  background/panel restored and Misty errors 0.
 
 ## 7. Engine hardening / peripherals
 
@@ -103,8 +106,12 @@ is listed in `docs/device-verification.md`.
 - [x] **PASS (automated)** — WebKit helper processes run under the engine's
   default sandbox (`bubblewrap` observed in process tree), with no bridge token
   inherited.
-- [ ] **PENDING (device)** — default DMA-BUF renderer, real fcitx5 input,
-  multi-output/fractional scale, and interactive peripheral checks.
+- [x] **PASS (device)** — default WebKit DMA-BUF renderer on real DRM
+  (`/dev/dri/renderD128`, `/dev/udmabuf`, dmabuf fds; no disable flag); real
+  fcitx5 + mozc preedit/candidate/commit in overlay search (`あ`); focus return
+  and Overview/Esc verified.
+- [ ] **PENDING (device)** — 2-output/physical hotplug (only eDP-1 connected),
+  fractional scale re-login check, and optional interactive peripheral checks.
 
 ## 8. User-defined providers (Phase 4)
 
@@ -139,8 +146,10 @@ is listed in `docs/device-verification.md`.
 
 ## 10. Release checks
 
-- [x] `host` unit tests (8), SDK/layout tests (4), manifest check, Core template
+- [x] host unit tests (12), SDK/layout tests (5), manifest check, Core template
   check, and full nested E2E/security script pass.
-- [x] `nix build .#misty-webdesk --no-link` / flake check after version/README
-  updates.
-- [ ] User approval + `v0.1.0` tag after the real device validation pass.
+- [x] `nix build .#misty-webdesk --no-link` / flake check pass; NixOS system
+  closure with WebDesk session built and switched on the device.
+- [x] Real DRM device validation report recorded
+  (`docs/device-verification-report.md`), with 2-output/fractional documented as
+  pending; `v0.1.0` tag created.

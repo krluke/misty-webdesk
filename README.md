@@ -7,7 +7,7 @@ HTML / CSS / JavaScript / TypeScript で構築するためのプロジェクト�
 デスクトップの見た目・アニメーション・操作感を、Misty の宣言的なウィンドウ配置と
 レイアウト契約に結び付け、統一感のある computing environment を作ることを目的とします。
 
-> **Status: Phase 6 prototype / v0.1.0 release preparation**
+> **Status: Phase 6 prototype / v0.1.0 real-device verified (eDP DRM)**
 > Phase 1 の Misty Core primitive、Rust `webdesk-host`、参照 `webdesk` Template、SDK/mock、
 > 縦切り検証、Phase 2 の TypeScript Template ビルド・ブラウザ mock + 自動リロード開発
 > サーバー・テーマ/モーショントークン・マルチ出力レイアウト・Nix flake パッケージと
@@ -16,8 +16,11 @@ HTML / CSS / JavaScript / TypeScript で構築するためのプロジェクト�
 > **ユーザー定義プロバイダ**に加え、Phase 5 で header 相当の
 > `default-content-security-policy`、専用 WebKit profile data/cache、Canvas/WebGL2
 > 隔離ビュー実現性検証、Phase 6 で script dialog / 権限 / file chooser / print /
-> notification 拒否と設定硬化を追加しました。実機 DRM/DMA-BUF/実 fcitx5/2 出力の最終検証は、
-> ユーザーによる rebuild・ログイン後に実機セッションで実施予定です。
+> notification 拒否と設定硬化を追加しました。実機 eDP DRM セッションで WebDesk 起動、
+> デフォルト DMA-BUF、専用 WebKit profile、Overview/Esc、フォーカス復帰、レイアウト/
+> ワークスペース操作、fcitx5 + mozc 日本語入力、host 再起動監督、idle 性能を検証済みです
+> （結果は [device verification report](docs/device-verification-report.md)）。
+> 2 出力/hotplug と fractional scale の再ログイン検証は接続環境待ちです。
 >
 > Design docs: [host protocol](docs/protocol.md) /
 > [template manifest](docs/manifest.md) /
@@ -32,6 +35,7 @@ HTML / CSS / JavaScript / TypeScript で構築するためのプロジェクト�
 > [Phase 5 progress report](docs/phase5-report.md) /
 > [Phase 6 progress report](docs/phase6-report.md) /
 > [device verification procedure](docs/device-verification.md) /
+> [device verification report](docs/device-verification-report.md) /
 > [CHANGELOG](CHANGELOG.md)
 >
 > Related core project: [krluke/misty](https://github.com/krluke/misty)
@@ -921,7 +925,7 @@ MISTY_TEMPLATE_DIR=~/my-templates misty-compositor --template webdesk
 - オプションの隔離 WebGL リッチコンテンツ sample（基盤と実現性検証は完了）
 - 他 Compositor 向けアダプタの実現可能性を、必要性が実証された場合のみ検討
 - GPU 利用やレンダリング性能の改善（Misty 本体の性能方針と整合させる）
-- 実機 DRM/DMA-BUF/fcitx5/2 出力のログイン後検証と `v0.1.0` タグ
+- 2 出力/hotplug と fractional scale の実機再検証（eDP DRM/DMA-BUF/fcitx5 は検証済み）
 
 ---
 

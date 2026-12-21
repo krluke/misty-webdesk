@@ -68,8 +68,16 @@
 
 ### Validation
 
-- Host unit tests (8), SDK/layout tests (4), manifest/template checks.
+- Host unit tests (12), SDK/layout tests (5), manifest/template checks.
 - Full nested E2E: reference vertical slice, host and WebKitWebProcess crash
-  recovery, security probes, token isolation, SSE reconnect.
-- Nested performance baseline recorded (idle host tree ~2.2% CPU, ~228 MiB PSS).
-- Real DRM/DMA-BUF/fcitx5/2-output validation remains pending on the device.
+  recovery, security probes, token isolation, SSE reconnect, providers, CSP,
+  Canvas/WebGL2, dialog/peripheral denials.
+- Nested performance baseline recorded (idle host tree ~1.8–3.0% CPU).
+- Real DRM eDP session validated (`docs/device-verification-report.md`):
+  default DMA-BUF, dedicated WebKit profile, Overview/Esc/focus return,
+  layout/workspace clicks, fcitx5 + mozc Japanese preedit/candidate/commit,
+  host restart supervision, idle CPU 3.20% / last_frame 0.5 ms, errors 0.
+  2-output/physical hotplug and fractional-scale re-login checks remain pending
+  because only eDP-1 is connected.
+- `scripts/device-verify-webdesk.sh` now uses `python3` instead of Node.js for
+  JSON/process checks so it runs on the device without Node installed.
