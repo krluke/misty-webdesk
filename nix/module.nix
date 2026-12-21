@@ -21,10 +21,18 @@ let
   templateDirValue =
     if cfg.templateDir != null then
       "${cfg.templateDir}"
-    else if mistyAvailable && config.programs.misty.templateDir != null then
-      "${config.programs.misty.templateDir}"
     else
       "${cfg.package}/share/misty-webdesk/templates";
+
+  coreSettings = if mistyAvailable then config.programs.misty.settings else { };
+  mergedSettings = coreSettings // cfg.settings;
+  sessionSettings = removeAttrs mergedSettings [ "MISTY_TEMPLATE_DIR" ];
+
+  imeEnabled =
+    cfg.autostartIme
+    && config.i18n.inputMethod.enable
+    && config.i18n.inputMethod.type == "fcitx5";
+  imeBin = if imeEnabled then "${config.i18n.inputMethod.package}/bin/fcitx5" else "";
 
   mkSessionLauncher =
     name:
@@ -33,8 +41,8 @@ let
 
       export MISTY_TEMPLATE_DIR=${lib.escapeShellArg templateDirValue}
       ${lib.concatMapStringsSep "\n" (
-        key: "export ${key}=${lib.escapeShellArg (toString cfg.settings.${key})}"
-      ) (builtins.attrNames (removeAttrs cfg.settings [ "MISTY_TEMPLATE_DIR" ]))}
+        key: "export ${key}=${lib.escapeShellArg (toString sessionSettings.${key})}"
+      ) (builtins.attrNames sessionSettings)}
 
       SOCKET="${"$"}{MISTY_SOCKET:-wayland-misty-0}"
       PORT="${"$"}{MISTY_BRIDGE_PORT:-3939}"
@@ -42,16 +50,21 @@ let
       TOKEN_FILE="$RUNTIME_DIR/misty-bridge-token"
       COMPOSITOR=${lib.escapeShellArg "${cfg.compositor}/bin/misty-compositor"}
       HOST=${lib.escapeShellArg "${cfg.package}/bin/webdesk-host"}
+      IME_BIN=${lib.escapeShellArg imeBin}
       TEMPLATE=${lib.escapeShellArg name}
 
       "$COMPOSITOR" --template "$TEMPLATE" &
       COMP_PID=$!
       HOST_PID=""
+      IME_PID=""
 
       cleanup() {
         trap - EXIT INT TERM
         if [ -n "${"$"}{HOST_PID:-}" ]; then
           kill "$HOST_PID" 2>/dev/null || true
+        fi
+        if [ -n "${"$"}{IME_PID:-}" ]; then
+          kill "$IME_PID" 2>/dev/null || true
         fi
         kill "$COMP_PID" 2>/dev/null || true
         wait "$COMP_PID" 2>/dev/null || true
@@ -80,13 +93,24 @@ let
         exit 1
       fi
 
+      start_ime() {
+        if [ -n "$IME_BIN" ] && [ -x "$IME_BIN" ]; then
+          # Start the configured fcitx5 daemon after the compositor advertises
+          # its input-method globals. -D keeps it attached to this supervisor.
+          env WAYLAND_DISPLAY="$SOCKET" "$IME_BIN" -D >/dev/null 2>&1 &
+          IME_PID=$!
+          echo "misty-webdesk-session: started IME $IME_BIN (pid $IME_PID)" >&2
+        fi
+      }
       start_host() {
         env WAYLAND_DISPLAY="$SOCKET" "$HOST" &
         HOST_PID=$!
       }
+
+      start_ime
       start_host
 
-      # Supervise webdesk-host while the compositor lives.
+      # Supervise webdesk-host and IME while the compositor lives.
       while kill -0 "$COMP_PID" 2>/dev/null; do
         if ! kill -0 "${"$"}{HOST_PID:-0}" 2>/dev/null; then
           wait "$HOST_PID" 2>/dev/null || true
@@ -94,6 +118,14 @@ let
           if kill -0 "$COMP_PID" 2>/dev/null; then
             echo "misty-webdesk-session: restarting webdesk-host" >&2
             start_host
+          fi
+        fi
+        if [ -n "$IME_BIN" ] && ! kill -0 "${"$"}{IME_PID:-0}" 2>/dev/null; then
+          wait "$IME_PID" 2>/dev/null || true
+          sleep 1
+          if kill -0 "$COMP_PID" 2>/dev/null; then
+            echo "misty-webdesk-session: restarting IME" >&2
+            start_ime
           fi
         fi
         sleep 1
@@ -126,15 +158,14 @@ in
 
     templateDir = mkOption {
       type = types.nullOr types.path;
-      default =
-        if mistyAvailable && config.programs.misty.templateDir != null then
-          config.programs.misty.templateDir
-        else
-          null;
-      defaultText = literalExpression "config.programs.misty.templateDir";
+      default = null;
+      defaultText = literalExpression "null";
       description = ''
-        Directory containing user-provided templates. Falls back to the
-        reference templates shipped by the misty-webdesk package.
+        Directory containing user-provided templates. When null, uses the
+        reference templates shipped by the misty-webdesk package
+        (`share/misty-webdesk/templates`). It intentionally does not fall back
+        to `programs.misty.templateDir`, which may only contain non-webdesk
+        templates.
       '';
     };
 
@@ -154,7 +185,22 @@ in
         MISTY_BRIDGE_PORT = "3939";
         MISTY_SCALE = "1.0";
       };
-      description = "Environment variables passed to the compositor and host.";
+      description = ''
+        Environment variables passed to the compositor and host. The final
+        environment is `config.programs.misty.settings // this set`, so
+        WebDesk-specific overrides win without duplicating Core settings.
+      '';
+    };
+
+    autostartIme = mkOption {
+      type = types.bool;
+      default = true;
+      description = ''
+        When `i18n.inputMethod.enable` is true and its type is `fcitx5`, start
+        the configured fcitx5-with-addons daemon in the WebDesk session wrapper
+        once the Misty bridge is ready and supervise it. Ignored for other IME
+        types.
+      '';
     };
   };
 
