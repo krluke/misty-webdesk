@@ -1,0 +1,14 @@
+{
+  "name": "@misty-webdesk/sdk",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "misty-webdesk-sdk.js",
+  "types": "misty-webdesk-sdk.d.ts",
+  "exports": {
+    ".": {
+      "types": "./misty-webdesk-sdk.d.ts",
+      "default": "./misty-webdesk-sdk.js"
+    }
+  }
+}

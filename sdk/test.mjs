@@ -1,0 +1,37 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { createMockWebdesk } from "./misty-webdesk-sdk.js";
+
+test("mock webdesk exposes snapshot, layout commands, and workspace changes", async () => {
+  const w = createMockWebdesk({ surface: "panel" });
+  await w.ready;
+  const initial = w.snapshot();
+  assert.equal(initial.template.state.layout.mode, "columns");
+  assert.equal(initial.workspaces.active, 0);
+
+  const updates = [];
+  const off = w.onState((s) => updates.push(s));
+
+  await w.template.command("layout.cycle");
+  assert.equal(w.snapshot().template.state.layout.mode, "grid");
+
+  await w.template.command("layout.set", { mode: "master", gap: 24 });
+  assert.equal(w.snapshot().template.state.layout.mode, "master");
+  assert.equal(w.snapshot().template.state.layout.gap, 24);
+
+  await w.workspace.activate(2);
+  assert.equal(w.snapshot().workspaces.active, 2);
+
+  await w.windows.focus(2);
+  assert.equal(w.snapshot().windows.find((win) => win.id === 2).active, true);
+
+  assert.ok(updates.length >= 4);
+  off();
+});
+
+test("unknown mock invocations return an ok response", async () => {
+  const w = createMockWebdesk({ surface: "overlay" });
+  await w.ready;
+  assert.deepEqual(await w.invoke("stats.subscribe", { keys: ["cpu"] }), { ok: true });
+  assert.equal(w.currentSurface().id, "overlay");
+});

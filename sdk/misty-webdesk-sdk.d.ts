@@ -1,0 +1,68 @@
+export interface WebdeskBootstrap {
+  readonly version: number;
+  readonly surface: SurfaceInfo | null;
+  readonly ready: Promise<InitialSnapshot>;
+  invoke<T = unknown>(method: string, params?: unknown): Promise<T>;
+  on(event: string, cb: (payload: unknown) => void): () => void;
+}
+
+export interface SurfaceInfo {
+  id: string;
+  output: string | null;
+  layer: "background" | "bottom" | "top" | "overlay";
+  width: number;
+  height: number;
+  scale: number;
+  visible: boolean;
+}
+
+export interface Webdesk extends WebdeskBootstrap {
+  currentSurface(): SurfaceInfo | null;
+  snapshot(): InitialSnapshot | null;
+  onState(cb: (snapshot: InitialSnapshot) => void): () => void;
+  windows: {
+    focus(id: number): Promise<unknown>;
+    close(id?: number): Promise<unknown>;
+    moveToWorkspace(id: number, workspace: number): Promise<unknown>;
+  };
+  workspace: { activate(index: number): Promise<unknown> };
+  template: {
+    command(name: string, payload?: unknown): Promise<unknown>;
+    state(): Promise<unknown>;
+  };
+  apps: { list(): Promise<unknown>; launch(id: string): Promise<unknown> };
+  stats: {
+    subscribe(keys?: string[]): Promise<unknown>;
+    unsubscribe(): Promise<unknown>;
+  };
+  surface: {
+    show(id: string): Promise<unknown>;
+    hide(id: string): Promise<unknown>;
+    list(): Promise<unknown>;
+  };
+  theme: { set(patch: object): Promise<unknown>; setFor(output: string, patch: object): Promise<unknown> };
+  host: { info(): Promise<unknown> };
+}
+
+export interface InitialSnapshot {
+  protocolVersion: number;
+  compositor: { api: string; apiVersion: string; compositor: string };
+  activeTemplate: { name: string | null; dir: string | null };
+  windows: unknown[];
+  outputs: unknown[];
+  workspaces: { indices: number[]; active: number; used: number[] };
+  theme: unknown;
+  motion: {
+    reducedMotion: boolean;
+    animationsEnabled: boolean;
+    durationMs: number | null;
+    easing: string | null;
+  };
+  template: { template: string | null; revision: number; state: unknown };
+  apps: unknown[];
+  stats: { cpu?: unknown; memory?: unknown };
+  host: { version: string; surfaceId: string; bridge: string; engine: string };
+}
+
+export function createWebdesk(bootstrap?: WebdeskBootstrap | null): Webdesk;
+export function createMockWebdesk(options?: { surface?: string }): Webdesk;

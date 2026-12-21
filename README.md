@@ -7,15 +7,18 @@ HTML / CSS / JavaScript / TypeScript で構築するためのプロジェクト�
 デスクトップの見た目・アニメーション・操作感を、Misty の宣言的なウィンドウ配置と
 レイアウト契約に結び付け、統一感のある computing environment を作ることを目的とします。
 
-> **Status: 設計段階 (Design / Pre-prototype)**
-> このリポジトリは現在、プロジェクトの目的・設計方針・アーキテクチャ・ワークフローを
-> まとめた README のみを持つ段階です。本文中のディレクトリ構成・コマンド・API 名は
-> 断りがない限り**今後の実装予定**を示します。
+> **Status: Phase 1 vertical-slice prototype**
+> Misty Core の汎用 primitive (Template 制御チャネル、`state-changed`、layer-shell
+> フォーカス解放、`/ui` Web MIME)、Rust 製 `webdesk-host`、参照 `webdesk` Template、
+> Web UI、SDK/mock を実装し、ネストした Misty 上で縦切り動作と fcitx5+mozc IME を
+> 検証しました。実機 DRM・DMA-BUF・NixOS パッケージ/監督は Phase 2 以降です。
+> 本文中の将来構成・コマンド・API 名は断りがない限り実装予定を示します。
 >
 > Design docs: [host protocol](docs/protocol.md) /
 > [template manifest](docs/manifest.md) /
 > [security model](docs/security.md) /
-> [Phase 0 engine spike report](docs/spike-report.md)
+> [Phase 0 engine spike report](docs/spike-report.md) /
+> [Phase 1 progress report](docs/phase1-report.md)
 >
 > Related core project: [krluke/misty](https://github.com/krluke/misty)
 

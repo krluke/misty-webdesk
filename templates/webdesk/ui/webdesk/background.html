@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Misty WebDesk Background</title>
+<style>
+  :root { color-scheme: dark; }
+  html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: #070d18; }
+  .scene {
+    position: relative;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background:
+      radial-gradient(circle at 18% 18%, rgba(52, 116, 205, 0.42), transparent 42%),
+      radial-gradient(circle at 82% 76%, rgba(65, 186, 166, 0.28), transparent 44%),
+      linear-gradient(135deg, #070d18 0%, #0e1930 48%, #091321 100%);
+  }
+  .grid {
+    position: absolute;
+    inset: 0;
+    opacity: 0.28;
+    background-image:
+      linear-gradient(rgba(130, 170, 225, 0.14) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(130, 170, 225, 0.14) 1px, transparent 1px);
+    background-size: 44px 44px;
+    mask-image: radial-gradient(circle at 50% 45%, black, transparent 78%);
+  }
+  .glow {
+    position: absolute;
+    width: 46vmax;
+    height: 46vmax;
+    border-radius: 50%;
+    filter: blur(76px);
+    opacity: 0.42;
+    will-change: transform;
+    animation: drift 22s ease-in-out infinite alternate;
+  }
+  .glow.a { left: -12vmax; top: -16vmax; background: #2a6fd1; }
+  .glow.b { right: -14vmax; bottom: -18vmax; background: #2aa892; animation-duration: 28s; animation-direction: alternate-reverse; }
+  .glow.c { left: 38%; top: 28%; background: #7b5bd6; opacity: 0.2; animation-duration: 34s; }
+  .vignette {
+    position: absolute;
+    inset: 0;
+    background: radial-gradient(ellipse at center, transparent 42%, rgba(2, 5, 10, 0.55) 100%);
+  }
+  @keyframes drift {
+    from { transform: translate3d(0, 0, 0) scale(1); }
+    to { transform: translate3d(8vmax, 6vmax, 0) scale(1.16); }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .glow { animation: none; }
+  }
+</style>
+</head>
+<body>
+  <div class="scene">
+    <div class="glow a"></div>
+    <div class="glow b"></div>
+    <div class="glow c"></div>
+    <div class="grid"></div>
+    <div class="vignette"></div>
+  </div>
+</body>
+</html>

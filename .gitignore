@@ -1,2 +1,3 @@
-# Local spike build artifacts
+# Local build artifacts
 /spike/webkitgtk/webdesk-spike
+/host/target/

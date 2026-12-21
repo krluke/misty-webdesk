@@ -1,0 +1,35 @@
+{
+  "version": 1,
+  "surfaces": [
+    {
+      "id": "background",
+      "page": "background.html",
+      "layer": "background",
+      "anchor": ["top", "bottom", "left", "right"],
+      "keyboard": "none",
+      "capabilities": []
+    },
+    {
+      "id": "panel",
+      "page": "index.html?surface=panel",
+      "layer": "top",
+      "anchor": ["top", "left", "right"],
+      "width": 0,
+      "height": 40,
+      "exclusiveZone": 40,
+      "keyboard": "on_demand",
+      "capabilities": ["windows", "workspace", "template", "apps", "stats", "host.surface"]
+    },
+    {
+      "id": "overlay",
+      "page": "index.html?surface=overlay",
+      "layer": "overlay",
+      "anchor": ["top", "bottom", "left", "right"],
+      "width": 0,
+      "height": 0,
+      "keyboard": "exclusive",
+      "visible": false,
+      "capabilities": ["windows", "workspace", "template", "apps", "stats", "host.surface"]
+    }
+  ]
+}

@@ -1,0 +1,11 @@
+{
+  "name": "webdesk",
+  "displayName": "Misty WebDesk",
+  "description": "Reference WebDesk template: HTML/CSS/TS panel and overlay driven by Misty declarative layout.",
+  "author": "misty-webdesk",
+  "version": "0.1.0",
+  "requires": {
+    "api": 1,
+    "minVersion": "0.1.0"
+  }
+}
