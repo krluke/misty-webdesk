@@ -390,6 +390,39 @@ mod tests {
     }
 
     #[test]
+    fn capability_enforcement_covers_baseline_and_prefixes() {
+        let m = Manifest::parse(valid_manifest()).expect("valid manifest");
+        let background = m.surface("background").expect("background");
+        for method in ["state.snapshot", "host.info", "surface.list"] {
+            assert!(background.allows_method(method), "baseline {method}");
+        }
+        for method in [
+            "windows.focus",
+            "workspace.activate",
+            "template.command",
+            "apps.launch",
+            "stats.subscribe",
+            "theme.set",
+            "surface.show",
+            "surface.hide",
+        ] {
+            assert!(!background.allows_method(method), "background must deny {method}");
+        }
+
+        let overlay = m.surface("overlay").expect("overlay");
+        assert!(overlay.allows_method("surface.show"));
+        assert!(overlay.allows_method("surface.hide"));
+        assert!(!overlay.allows_method("windows.focus"));
+
+        let panel = m.surface("panel").expect("panel");
+        assert!(panel.allows_method("windows.focus"));
+        assert!(panel.allows_method("workspace.activate"));
+        assert!(panel.allows_method("template.command"));
+        assert!(!panel.allows_method("surface.show"));
+        assert!(!panel.allows_method("theme.set"));
+    }
+
+    #[test]
     fn page_urls_are_joined_under_ui_base() {
         let base = derive_ui_base(Some("http://127.0.0.1:3939/ui/webdesk/webdesk.json"), "http://127.0.0.1:3939");
         assert_eq!(base, "http://127.0.0.1:3939/ui/webdesk/");

@@ -13,15 +13,19 @@ use std::{
     rc::{Rc, Weak},
     sync::{mpsc, Mutex},
     thread,
-    time::Duration,
+    time::{Duration, Instant},
 };
+use url::Url;
 use webkit6::{
     gio::prelude::ListModelExt, glib, prelude::*, LoadEvent, Settings, UserContentInjectedFrames,
     UserContentManager, UserScript, UserScriptInjectionTime, WebView,
 };
 
 const BOOTSTRAP_JS: &str = include_str!("bootstrap.js");
+const MAX_PAGE_MESSAGE: usize = 64 * 1024;
 const MAX_TEMPLATE_PAYLOAD: usize = 256 * 1024;
+const RATE_LIMIT_BURST: u32 = 30;
+const RATE_LIMIT_PER_SEC: f64 = 30.0;
 
 #[derive(Debug, Clone)]
 struct HostError {
@@ -88,11 +92,38 @@ struct ViewEntry {
     initialized: bool,
 }
 
+struct RateLimit {
+    tokens: f64,
+    last: Instant,
+}
+
+impl RateLimit {
+    fn new(now: Instant) -> Self {
+        Self {
+            tokens: RATE_LIMIT_BURST as f64,
+            last: now,
+        }
+    }
+
+    fn allow(&mut self, now: Instant) -> bool {
+        let elapsed = now.saturating_duration_since(self.last).as_secs_f64();
+        self.tokens = (self.tokens + elapsed * RATE_LIMIT_PER_SEC).min(RATE_LIMIT_BURST as f64);
+        self.last = now;
+        if self.tokens >= 1.0 {
+            self.tokens -= 1.0;
+            true
+        } else {
+            false
+        }
+    }
+}
+
 struct AppState {
     shared: Rc<Shared>,
     app: gtk::Application,
     views: Vec<ViewEntry>,
     surface_visible: HashMap<String, bool>,
+    rate_limits: HashMap<String, RateLimit>,
     next_view_id: u64,
     last_generation: u64,
     pending_replies: Vec<(u64, Value, Result<Value, HostError>)>,
@@ -261,6 +292,90 @@ fn raw_monitors() -> Vec<(Option<gtk::gdk::Monitor>, String)> {
         }
     }
     all
+}
+
+fn hex_val(byte: u8) -> Option<u8> {
+    match byte {
+        b'0'..=b'9' => Some(byte - b'0'),
+        b'a'..=b'f' => Some(byte - b'a' + 10),
+        b'A'..=b'F' => Some(byte - b'A' + 10),
+        _ => None,
+    }
+}
+
+fn percent_decode(input: &str) -> String {
+    let bytes = input.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' && i + 2 < bytes.len() {
+            if let (Some(hi), Some(lo)) = (hex_val(bytes[i + 1]), hex_val(bytes[i + 2])) {
+                out.push(hi * 16 + lo);
+                i += 3;
+                continue;
+            }
+        }
+        out.push(bytes[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+fn navigation_allowed(uri: &str, ui_base: &str) -> bool {
+    let Ok(base) = Url::parse(ui_base) else {
+        return false;
+    };
+    let Ok(candidate) = Url::parse(uri) else {
+        return false;
+    };
+    if candidate.scheme() != base.scheme()
+        || candidate.host_str() != base.host_str()
+        || candidate.port_or_known_default() != base.port_or_known_default()
+        || !candidate.username().is_empty()
+        || candidate.password().is_some()
+    {
+        return false;
+    }
+    let base_path = base.path();
+    if !base_path.ends_with('/') || !candidate.path().starts_with(base_path) {
+        return false;
+    }
+    let mut rest = candidate.path()[base_path.len()..].to_string();
+    for _ in 0..3 {
+        let next = percent_decode(&rest);
+        if next == rest {
+            break;
+        }
+        rest = next;
+    }
+    if rest.contains('\\') {
+        return false;
+    }
+    !rest.split('/').any(|segment| segment == "." || segment == "..")
+}
+
+fn is_known_method(method: &str) -> bool {
+    matches!(
+        method,
+        "state.snapshot"
+            | "host.info"
+            | "surface.list"
+            | "stats.subscribe"
+            | "stats.unsubscribe"
+            | "stats.get"
+            | "surface.show"
+            | "surface.hide"
+            | "windows.focus"
+            | "windows.close"
+            | "windows.moveToWorkspace"
+            | "workspace.activate"
+            | "apps.list"
+            | "apps.launch"
+            | "template.command"
+            | "template.state"
+            | "theme.set"
+            | "theme.setFor"
+    )
 }
 
 fn matching_monitors(spec: &SurfaceSpec) -> Vec<(Option<gtk::gdk::Monitor>, String)> {
@@ -433,8 +548,16 @@ fn create_view(
             let Some(rc) = weak_msg.upgrade() else {
                 return;
             };
-            let text = value.to_str().to_string();
-            let Ok(msg) = serde_json::from_str::<Value>(&text) else {
+            let text = value.to_str();
+            if text.len() > MAX_PAGE_MESSAGE {
+                eprintln!(
+                    "webdesk-host: dropped oversized page message bytes={} surface_idx={}",
+                    text.len(),
+                    surface_idx_msg
+                );
+                return;
+            }
+            let Ok(msg) = serde_json::from_str::<Value>(text.as_str()) else {
                 eprintln!("webdesk-host: invalid page message JSON");
                 return;
             };
@@ -517,7 +640,7 @@ fn create_view(
                         .and_then(|r| r.uri())
                         .map(|s| s.to_string());
                     if let Some(uri) = uri {
-                        if uri.starts_with(&ui_base) {
+                        if navigation_allowed(&uri, &ui_base) {
                             decision.use_();
                             return true;
                         }
@@ -673,7 +796,55 @@ fn handle_page_message(
     if !view_exists {
         return;
     }
-    if method.is_empty() || !spec.allows_method(&method) {
+    let allowed = {
+        let mut st = rc.borrow_mut();
+        let now = Instant::now();
+        let entry = st
+            .rate_limits
+            .entry(spec.id.clone())
+            .or_insert_with(|| RateLimit::new(now));
+        entry.allow(now)
+    };
+    if !allowed {
+        eprintln!(
+            "webdesk-host: rate limited invocation surface={} method={:?}",
+            spec.id, method
+        );
+        queue_reply(
+            rc,
+            view_id,
+            request_id,
+            Err(HostError::new(
+                "rate-limited",
+                format!(
+                    "surface {} exceeded {} invocations/s",
+                    spec.id, RATE_LIMIT_BURST
+                ),
+            )),
+        );
+        return;
+    }
+    if method.is_empty() || !is_known_method(&method) {
+        eprintln!(
+            "webdesk-host: denied method surface={} method={:?}",
+            spec.id, method
+        );
+        queue_reply(
+            rc,
+            view_id,
+            request_id,
+            Err(HostError::new(
+                "forbidden",
+                format!("host method {method:?} is not allowed"),
+            )),
+        );
+        return;
+    }
+    if !spec.allows_method(&method) {
+        eprintln!(
+            "webdesk-host: denied capability surface={} method={:?}",
+            spec.id, method
+        );
         queue_reply(
             rc,
             view_id,
@@ -791,6 +962,15 @@ fn execute_bridge_command(
                 Ok(json!({ "ok": true }))
             }
         },
+        "windows.moveToWorkspace" => {
+            let id = param_u32(params, "id")?;
+            let workspace = param_u32(params, "workspace")?;
+            client.post_json(
+                "/api/window/flags",
+                &json!({ "id": id, "workspace": workspace }),
+            )?;
+            Ok(json!({ "ok": true }))
+        }
         "workspace.activate" => {
             let index = param_u32(params, "index")?;
             client.post_json("/api/workspace", &json!({ "index": index }))?;
@@ -960,7 +1140,12 @@ fn main() {
             }
         }
         match found {
-            Some(cfg) => cfg,
+            Some(cfg) => {
+                // Do not let WebKit helper processes inherit the bridge token.
+                // The host keeps it in memory for its own bridge client only.
+                env::remove_var("MISTY_BRIDGE_TOKEN");
+                cfg
+            }
             None => {
                 eprintln!("webdesk-host: {last_err}");
                 std::process::exit(2);
@@ -1039,6 +1224,7 @@ fn main() {
             let result = bridge.stream_events(|event| {
                 let kind = event.get("type").and_then(Value::as_str).unwrap_or("");
                 if kind == "bridge-connected" {
+                    eprintln!("webdesk-host: bridge event stream connected");
                     mirror.refresh_full(&bridge);
                 } else {
                     mirror.refresh_state(&bridge);
@@ -1104,6 +1290,12 @@ fn main() {
                 "webdesk-host: layer-shell protocol version {}",
                 gtk4_layer_shell::protocol_version()
             );
+            if let Some(session) = webkit6::NetworkSession::default() {
+                session.connect_download_started(|_session, download| {
+                    eprintln!("webdesk-host: blocked download");
+                    download.cancel();
+                });
+            }
             let initial_visible: HashMap<String, bool> = shared
                 .manifest
                 .surfaces
@@ -1115,6 +1307,7 @@ fn main() {
                 app: app.clone(),
                 views: Vec::new(),
                 surface_visible: initial_visible,
+                rate_limits: HashMap::new(),
                 next_view_id: 1,
                 last_generation: shared.mirror.generation(),
                 pending_replies: Vec::new(),
@@ -1140,5 +1333,112 @@ fn main() {
     let exit = app.run_with_args(&["webdesk-host"]);
     if exit != glib::ExitCode::SUCCESS {
         std::process::exit(1);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{is_known_method, navigation_allowed, RateLimit};
+    use std::time::{Duration, Instant};
+
+    const UI_BASE: &str = "http://127.0.0.1:3939/ui/webdesk/";
+
+    #[test]
+    fn navigation_only_allows_ui_base_without_traversal() {
+        assert!(navigation_allowed(
+            "http://127.0.0.1:3939/ui/webdesk/index.html?surface=panel",
+            UI_BASE
+        ));
+        assert!(navigation_allowed(
+            "http://127.0.0.1:3939/ui/webdesk/assets/app.js",
+            UI_BASE
+        ));
+        assert!(navigation_allowed(
+            "http://127.0.0.1:3939/ui/webdesk/index.html?next=%2e%2e%2fapi",
+            UI_BASE
+        ));
+        assert!(!navigation_allowed("https://example.com/", UI_BASE));
+        assert!(!navigation_allowed("file:///etc/passwd", UI_BASE));
+        assert!(!navigation_allowed("javascript:alert(1)", UI_BASE));
+        assert!(!navigation_allowed(
+            "http://127.0.0.1:3939/ui/webdesk-evil/index.html",
+            UI_BASE
+        ));
+        assert!(!navigation_allowed(
+            "http://127.0.0.1:3939/ui/webdesk/../api/windows",
+            UI_BASE
+        ));
+        assert!(!navigation_allowed(
+            "http://127.0.0.1:3939/ui/webdesk/%2e%2e/api/windows",
+            UI_BASE
+        ));
+        assert!(!navigation_allowed(
+            "http://127.0.0.1:3939/ui/webdesk/%252e%252e/api/windows",
+            UI_BASE
+        ));
+        assert!(!navigation_allowed(
+            "http://127.0.0.1:3939/ui/webdesk/..%2fapi/windows",
+            UI_BASE
+        ));
+        assert!(!navigation_allowed(
+            "http://127.0.0.1:3940/ui/webdesk/index.html",
+            UI_BASE
+        ));
+        assert!(!navigation_allowed(
+            "http://user@127.0.0.1:3939/ui/webdesk/index.html",
+            UI_BASE
+        ));
+        assert!(!navigation_allowed(
+            "http://127.0.0.1:3939/ui/webdesk\\..\\api",
+            UI_BASE
+        ));
+    }
+
+    #[test]
+    fn rate_limit_bursts_and_refills() {
+        let mut limiter = RateLimit::new(Instant::now());
+        let now = Instant::now();
+        for _ in 0..super::RATE_LIMIT_BURST {
+            assert!(limiter.allow(now), "burst token should be available");
+        }
+        assert!(!limiter.allow(now), "burst beyond cap must be rejected");
+        assert!(limiter.allow(now + Duration::from_millis(40)));
+    }
+
+    #[test]
+    fn bridge_config_debug_redacts_token() {
+        let cfg = crate::bridge::BridgeConfig {
+            base: "http://127.0.0.1:3939".into(),
+            token: "super-secret-token".into(),
+        };
+        let text = format!("{cfg:?}");
+        assert!(text.contains("<redacted>"));
+        assert!(!text.contains("super-secret-token"));
+    }
+
+    #[test]
+    fn host_methods_are_allowlisted() {
+        for method in [
+            "state.snapshot",
+            "host.info",
+            "surface.list",
+            "windows.focus",
+            "windows.close",
+            "windows.moveToWorkspace",
+            "workspace.activate",
+            "apps.launch",
+            "template.command",
+            "template.state",
+            "surface.show",
+            "surface.hide",
+            "theme.set",
+            "theme.setFor",
+            "stats.subscribe",
+        ] {
+            assert!(is_known_method(method), "{method} should be known");
+        }
+        for method in ["", "spawn", "eval", "raw.get", "windows.explode", "/api/windows"] {
+            assert!(!is_known_method(method), "{method:?} must be rejected");
+        }
     }
 }

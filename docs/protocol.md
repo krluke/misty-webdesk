@@ -243,14 +243,19 @@ Stable codes:
 | `rate-limited` | host or bridge rejected a burst of calls |
 | `internal` | unexpected host/engine failure |
 
-Limits (initial target):
+Limits (implemented in host unless marked Core):
 
-- Request payload JSON: 256 KiB; template state: 512 KiB.
-- Template event name: 128 bytes; no more than 30 mutation calls per second per
-  surface (matches bridge rate limit intent).
-- Nested objects/arrays: bounded depth; reject NaN/Infinity where JSON is expected.
+- Whole host page message JSON: 64 KiB (dropped before parse); template command
+  payload JSON: 256 KiB (host/Core); Core template state: 512 KiB.
+- Template event name: 128 bytes; all host invocations are rate-limited per
+  surface with a 30-token bucket refilled at 30/s (burst returns `rate-limited`;
+  bridge also rate-limits independently).
+- JSON nesting depth is bounded by serde_json's recursion limit; malformed JSON
+  or invalid message shapes are dropped/logged without crashing the host.
 - Host must validate params before forwarding. Bridge 400/403/429 responses are
   mapped to the codes above; the page never sees raw bridge bodies.
+- Pages receive a production CSP meta policy at document start
+  (`connect-src 'none'`); see `security.md`.
 
 ## 6. Misty bridge mapping
 

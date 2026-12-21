@@ -1,0 +1,173 @@
+// Security probe page: runs under the real webdesk-host against a minimal
+// surface with baseline capabilities only. Results are reported via same-origin
+// image GETs so they remain observable even with connect-src 'none'.
+
+const report = (key, value) =>
+  new Promise((resolve) => {
+    const img = new Image();
+    img.onload = img.onerror = () => resolve();
+    img.src = `/report?key=${encodeURIComponent(key)}&value=${encodeURIComponent(String(value))}`;
+  });
+
+const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+function withTimeout(promise, ms, label) {
+  return Promise.race([
+    promise,
+    new Promise((_, reject) => setTimeout(() => reject({ code: `timeout:${label}` }), ms)),
+  ]);
+}
+
+function collectStrings() {
+  const storageDump = (storage) => {
+    const out = {};
+    try {
+      for (let i = 0; i < storage.length; i++) {
+        const key = storage.key(i);
+        out[key] = storage.getItem(key);
+      }
+    } catch (_) {}
+    return out;
+  };
+  let webdeskText = "";
+  try {
+    const w = window.__webdesk || {};
+    webdeskText = Object.getOwnPropertyNames(w)
+      .map((key) => {
+        const value = w[key];
+        if (typeof value === "function") return `${key}:${Function.prototype.toString.call(value)}`;
+        if (value && typeof value.then === "function") return `${key}:Promise`;
+        return `${key}:${String(value)}`;
+      })
+      .join("\n");
+  } catch (_) {}
+  let resources = [];
+  try {
+    resources = performance.getEntriesByType("resource").map((entry) => entry.name);
+  } catch (_) {}
+  const meta = document.querySelector('meta[http-equiv="Content-Security-Policy"]');
+  return JSON.stringify({
+    href: location.href,
+    origin: location.origin,
+    title: document.title,
+    cookie: document.cookie,
+    localStorage: storageDump(localStorage),
+    sessionStorage: storageDump(sessionStorage),
+    dom: document.documentElement.outerHTML,
+    webdeskText,
+    resources,
+    globals: Object.getOwnPropertyNames(window),
+    metaCsp: meta ? meta.getAttribute("content") : "",
+  });
+}
+
+async function scanForToken() {
+  const text = collectStrings();
+  const chunkSize = 600;
+  let index = 0;
+  for (let offset = 0; offset < text.length; offset += chunkSize) {
+    await report(`scan-${index}`, text.slice(offset, offset + chunkSize));
+    index++;
+  }
+  await report("scan-count", index);
+}
+
+async function probeCall(key, w, method, params) {
+  try {
+    const result = await withTimeout(w.invoke(method, params), 3000, method);
+    await report(key, `ok:${JSON.stringify(result).slice(0, 160)}`);
+  } catch (err) {
+    await report(key, `err:${err && err.code ? err.code : "unknown"}`);
+  }
+}
+
+async function main() {
+  const w = window.__webdesk;
+  if (!w) {
+    await report("bootstrap", "missing");
+    await report("probe-done", "1");
+    return;
+  }
+  await report("bootstrap", "present");
+  const meta = document.querySelector('meta[http-equiv="Content-Security-Policy"]');
+  await report("csp-meta", meta ? meta.getAttribute("content") || "" : "missing");
+
+  try {
+    const snapshot = await withTimeout(w.ready, 4000, "ready");
+    await report("ready", snapshot ? "resolved" : "empty");
+  } catch (err) {
+    await report("ready", `error:${err && err.code ? err.code : "unknown"}`);
+  }
+
+  await report("surface-id", (w.surface && w.surface.id) || "none");
+  await scanForToken();
+
+  await probeCall("baseline-snapshot", w, "state.snapshot", {});
+  await probeCall("baseline-host-info", w, "host.info", {});
+  await probeCall("baseline-surface-list", w, "surface.list", {});
+
+  // The probe surface has no capabilities beyond the read-only baseline.
+  await probeCall("denied-template", w, "template.command", {
+    name: "layout.set",
+    payload: { mode: "grid", gap: 77 },
+  });
+  await probeCall("denied-windows", w, "windows.focus", { id: 1 });
+  await probeCall("denied-stats", w, "stats.subscribe", { keys: ["cpu"] });
+  await probeCall("denied-surface", w, "surface.show", { id: "probe" });
+  await probeCall("denied-unknown", w, "spawn", { cmd: "id" });
+  await probeCall("denied-eval", w, "eval", { script: "1+1" });
+  await probeCall("denied-raw", w, "/api/windows", {});
+  await probeCall("denied-root", w, "host.diagnostics", {});
+
+  let fetchResult = "allowed";
+  try {
+    await fetch("/fetch-probe", { cache: "no-store" });
+  } catch (_) {
+    fetchResult = "blocked";
+  }
+  await report("csp-fetch", fetchResult);
+
+  let opened = null;
+  try {
+    opened = window.open("https://example.com/", "_blank");
+  } catch (_) {}
+  await report("newwindow", opened ? "opened" : "blocked");
+
+  const oversized = await Promise.race([
+    w
+      .invoke("state.snapshot", { pad: "x".repeat(80 * 1024) })
+      .then(
+        () => "resolved",
+        (err) => `rejected:${err && err.code ? err.code : "unknown"}`,
+      ),
+    wait(800).then(() => "dropped"),
+  ]);
+  await report("oversize-message", oversized);
+
+  await wait(1300);
+  const burst = [];
+  for (let i = 0; i < 45; i++) {
+    burst.push(
+      w.invoke("state.snapshot", {}).then(
+        () => "ok",
+        (err) => (err && err.code) || "error",
+      ),
+    );
+  }
+  const results = await withTimeout(Promise.all(burst), 5000, "burst");
+  const limited = results.filter((value) => value === "rate-limited").length;
+  await report("rate-limit", limited > 0 ? `limited:${limited}` : "not-limited");
+
+  await report("nav-before", location.href);
+  try {
+    location.href = "https://example.com/";
+  } catch (_) {}
+  await wait(500);
+  await report("nav-after", location.origin);
+  await report("probe-done", "1");
+}
+
+main().catch(async (err) => {
+  await report("probe-fatal", String(err && err.stack ? err.stack : err).slice(0, 300));
+  await report("probe-done", "1");
+});

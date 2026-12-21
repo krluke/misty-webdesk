@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "surfaces": [
+    {
+      "id": "anim",
+      "page": "animation.html",
+      "layer": "background",
+      "anchor": ["top", "bottom", "left", "right"],
+      "keyboard": "none",
+      "capabilities": []
+    }
+  ]
+}

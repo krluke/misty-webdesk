@@ -19,6 +19,11 @@ node --check templates/webdesk/config.js
 node --check templates/webdesk/lib/layout.js
 node --check templates/webdesk/ui/webdesk/app.js
 node --check templates/webdesk/ui/webdesk/sdk.js
+node --check tests/e2e/security-server.mjs
+node --check tests/e2e/bridge-proxy.mjs
+node --check tests/e2e/security/probe.js
+node --check tests/e2e/security/template.js
+bash -n scripts/e2e-host.sh scripts/perf-host.sh scripts/device-verify-webdesk.sh scripts/sync-sdk.sh
 node --test sdk/test.mjs tests/layout.test.mjs
 
 if [ -x "$ROOT/host/target/debug/webdesk-host" ]; then

@@ -5,6 +5,52 @@
  */
 (function () {
   if (window.__webdesk) return;
+
+  // Deliver the production CSP as early as possible. WebKitGTK 6.0 cannot
+  // attach arbitrary response headers to Misty's static /ui responses, so the
+  // injected start script inserts the meta policy before page scripts run.
+  const CSP = [
+    "default-src 'self'",
+    "script-src 'self'",
+    "style-src 'self' 'unsafe-inline'",
+    "img-src 'self' data:",
+    "font-src 'self'",
+    "connect-src 'none'",
+    "media-src 'self'",
+    "object-src 'none'",
+    "frame-src 'none'",
+    "worker-src 'none'",
+    "base-uri 'none'",
+    "form-action 'none'",
+  ].join("; ");
+  function installCsp() {
+    const head = document.head;
+    if (!head) return false;
+    if (head.querySelector('meta[http-equiv="Content-Security-Policy"]')) return true;
+    const meta = document.createElement("meta");
+    meta.setAttribute("http-equiv", "Content-Security-Policy");
+    meta.setAttribute("content", CSP);
+    head.appendChild(meta);
+    return true;
+  }
+  if (!installCsp()) {
+    // At document start the parser has not necessarily created <head> yet.
+    // Insert the policy as soon as it appears, before page scripts run.
+    const observer = new MutationObserver(() => {
+      if (installCsp()) observer.disconnect();
+    });
+    const root = document.documentElement || document;
+    observer.observe(root, { childList: true, subtree: true });
+    document.addEventListener(
+      "DOMContentLoaded",
+      () => {
+        installCsp();
+        observer.disconnect();
+      },
+      { once: true },
+    );
+  }
+
   const listeners = new Map();
   const pending = new Map();
   const queued = [];

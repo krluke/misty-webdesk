@@ -1,21 +1,29 @@
-# webdesk-host (Phase 1 prototype)
+# webdesk-host (Phase 3)
 
 Rust host for Misty WebDesk using WebKitGTK 6.0 + GTK4 + `gtk4-layer-shell`.
 
 The host is a normal Wayland client process owned by the user:
 
-- reads the Mantis bridge endpoint/token from the environment or
-  `$XDG_RUNTIME_DIR/misty-bridge-token`
+- reads the Misty bridge endpoint/token from the environment or
+  `$XDG_RUNTIME_DIR/misty-bridge-token`, then removes `MISTY_BRIDGE_TOKEN` from
+  its environment before WebKit helper processes can inherit it
 - loads the active Template's `ui/webdesk/webdesk.json` through Misty's `/ui/`
   static server (or `--manifest <path-or-url>`)
 - creates one layer-shell `GtkApplicationWindow` + `WebKitWebView` per declared
   surface and matching output
-- injects the `<host>/src/bootstrap.js` RPC bootstrap (no bridge token is exposed)
+- injects the `<host>/src/bootstrap.js` RPC bootstrap (no bridge token is
+  exposed) and a production CSP meta policy in `<head>`
 - keeps a normalized Mirror of Misty windows/outputs/template state via bridge
   snapshots + SSE `/events` + 1 Hz stats refresh
-- forwards capability-checked high-level commands (`windows.*`, `workspace.*`,
-  `apps.*`, `template.command`, `template.state`, `theme.*`, `surface.show/hide`)
-  and replies asynchronously to page Promises
+- forwards capability-checked high-level commands (`windows.*` including
+  `moveToWorkspace`, `workspace.*`, `apps.*`, `template.command`,
+  `template.state`, `theme.*`, `surface.show/hide`) and replies asynchronously
+  to page Promises
+- enforces a host method allowlist, the 64 KiB page-message cap, and a per-surface
+  30-token / 30-per-second rate limit
+- blocks external navigation (URL-parsed same-origin/path check including
+  percent-encoded traversal), new windows, permission prompts, and downloads;
+  developer extras remain disabled unless console debug logging is enabled
 
 ## Build and run
 
@@ -61,12 +69,34 @@ stack lacks `EGL_WL_bind_wayland_display`; for the Phase 1 nested smoke test the
 host was started with `WEBKIT_DISABLE_DMABUF_RENDERER=1`. Do not disable the
 DMA-BUF renderer in production; verify the default path on the real DRM backend.
 
-## Current limitations (Phase 1)
+## Verification scripts
 
-- The reference Template's layout policy is built from
-  `src/template/layout.ts` via `npm run build:template`; the Web UI remains an
-  ES-module prototype with browser mock + auto-reload dev server
-  (`npm run dev`).
+From the repository root:
+
+```sh
+# Unit/SDK/manifest checks (host cargo tests run inside host/shell.nix)
+scripts/check.sh
+
+# Full nested-session smoke + security + crash/reconnect E2E
+# (run inside Misty's devShell; uses elevated nested winit Misty)
+scripts/e2e-host.sh
+
+# Performance measurement: idle reference UI + full-screen animation fixture
+scripts/perf-host.sh
+
+# Read-only checker for a live real DRM session (never prints the token)
+scripts/device-verify-webdesk.sh
+```
+
+See `docs/phase3-report.md`, `docs/security-checklist.md`, and
+`docs/device-verification.md` for measured results and the remaining device
+checklist.
+
+## Current limitations
+
+- CSP is delivered by the injected start script as a `<head>` meta policy;
+  WebKitGTK 6.0 cannot attach arbitrary headers to Misty's `/ui/*` responses yet.
+  Scripts should stay external (the reference UI does).
 - Host supervision is provided by the NixOS module session wrapper; a systemd
   user service variant and real Ly boot verification remain for the device
   validation pass.
@@ -75,3 +105,5 @@ DMA-BUF renderer in production; verify the default path on the real DRM backend.
   when final surface geometry is specified.
 - Real DRM output, WebKitGTK DMA-BUF rendering, fractional scale and real
   multi-output hotplug verification remain for the device validation pass.
+- WebKitGTK still uses its default data manager rather than a dedicated
+  WebDesk profile directory.

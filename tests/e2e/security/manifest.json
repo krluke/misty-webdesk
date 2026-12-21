@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "surfaces": [
+    {
+      "id": "probe",
+      "page": "probe.html",
+      "layer": "background",
+      "anchor": ["top", "bottom", "left", "right"],
+      "keyboard": "none",
+      "capabilities": []
+    },
+    {
+      "id": "template-probe",
+      "page": "template.html",
+      "layer": "top",
+      "anchor": ["bottom", "left"],
+      "width": 240,
+      "height": 36,
+      "keyboard": "none",
+      "capabilities": ["template"]
+    }
+  ]
+}

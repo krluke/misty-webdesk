@@ -1,0 +1,110 @@
+# WebDesk Security Verification Checklist (Phase 3)
+
+Status legend: **PASS (automated)** = exercised by unit/nested E2E in this
+repository; **PENDING (device)** = requires the real logged-in DRM session and
+is listed in `docs/device-verification.md`.
+
+## 1. Token isolation
+
+- [x] **PASS (automated)** — security probe page scans `location.href`, DOM,
+  `document.cookie`, `localStorage`, `sessionStorage`, resource entries,
+  globals, and bootstrap function text; the bridge token is absent from all of
+  them (`scripts/e2e-host.sh`, `tests/e2e/security/probe.js`).
+- [x] **PASS (automated)** — host logs contain no token (`scripts/e2e-host.sh`).
+- [x] **PASS (automated)** — host removes `MISTY_BRIDGE_TOKEN` from its
+  environment before WebKit starts; all WebKit helper process environments and
+  command lines are checked to have no token (`check_child_token_isolation`,
+  and the unit test for `BridgeConfig` `Debug` redaction).
+- [x] **PASS (automated)** — `BridgeConfig` debug formatting redacts token
+  (`bridge_config_debug_redacts_token`).
+- [ ] **PENDING (device)** — run `scripts/device-verify-webdesk.sh` on the real
+  session; it checks host children and command lines without printing the token.
+
+## 2. Origin, navigation, and network policy
+
+- [x] **PASS (automated)** — unit tests reject external schemes/hosts/ports,
+  credentials, backslashes, `..`, `%2e%2e`, `%252e%252e`, `..%2f`, and sibling
+  `/ui/webdesk-evil/` paths; allowed query strings still load
+  (`navigation_only_allows_ui_base_without_traversal`).
+- [x] **PASS (automated)** — probe page assigns external `location.href`; host
+  logs `blocked navigation outside ui base` and the page remains on its origin.
+- [x] **PASS (automated)** — bootstrap inserts production CSP meta into `<head>`
+  at document start; probe page fetch is refused, request never reaches the test
+  server, and the CSP violation is logged (`csp-meta`, `csp-fetch`).
+- [x] **PASS (automated)** — scripted `window.open` returns blocked; host
+  `connect_create` always denies and logs new-window requests.
+- [ ] **PENDING (device/manual)** — observe a real user-click external link/new
+  window and file picker/download denial on the device session if such content
+  is added; reference UI has none.
+
+## 3. Capability enforcement
+
+- [x] **PASS (automated)** — manifest parser tests reject unknown capabilities,
+  duplicates, bad pages, and exclusive zones on wrong layers
+  (`manifest.rs::capability_enforcement_covers_baseline_and_prefixes` and
+  related tests).
+- [x] **PASS (automated)** — a probe surface with no capabilities can call only
+  baseline `state.snapshot`/`host.info`/`surface.list`; it receives `forbidden`
+  for `template.command`, `windows.focus`, `stats.subscribe`, `surface.show`,
+  `spawn`, `eval`, `/api/windows`, and `host.diagnostics`.
+- [x] **PASS (automated)** — a surface with only `template` can update template
+  state via `template.command`, while `windows.focus`/`stats.subscribe` are
+  denied; empty command name returns `invalid-params`.
+- [x] **PASS (automated)** — host method allowlist unit tests reject unknown and
+  raw bridge paths; `windows.moveToWorkspace` is allowlisted and mapped only to
+  `/api/window/flags`.
+
+## 4. Parameter, size, and rate limits
+
+- [x] **PASS (automated)** — 80 KiB page message is dropped before parsing with
+  an oversized-message diagnostic, and the host remains alive
+  (`oversize-message` in `scripts/e2e-host.sh`).
+- [x] **PASS (automated)** — 45-call burst on one surface yields
+  `rate-limited` responses (15 in the sample run) without host crash; unit test
+  verifies burst/refill behavior (`rate_limit_bursts_and_refills`).
+- [x] **PASS (automated)** — template name/payload bounds remain enforced in
+  `execute_bridge_command` (`name <= 128 bytes`, payload `<= 256 KiB`) and whole
+  page message `<= 64 KiB`.
+- [x] **PASS (automated)** — malformed/oversized/invalid-param paths return
+  stable error codes; bridge error bodies are mapped, not passed raw.
+
+## 5. Template and bridge failure behavior
+
+- [x] **PASS (automated, Core/Phase 1–2)** — malformed/unsupported/invalid
+  manifests fail closed in host validation (`--check-manifest` / unit tests).
+- [x] **PASS (automated, Core)** — Template event/template state size limits,
+  reload reset, and error recording are covered by Core tests.
+- [x] **PASS (automated)** — SSE stream drop/reconnect loop: proxy drops each
+  stream; host reconnects and refreshes state while Misty stays healthy.
+
+## 6. Crash and lifecycle isolation
+
+- [x] **PASS (automated)** — killing `webdesk-host` removes layer surfaces while
+  Misty stays alive with zero errors; restarting host recreates background and
+  panel.
+- [x] **PASS (automated)** — killing the WebKitWebProcess triggers view reload;
+  host stays alive and panel surface remains.
+- [x] **PASS (automated)** — reference panel uses static background gradients;
+  nested idle host CPU measured ~2.2% (performance regression guard in Phase 3
+  report).
+- [ ] **PENDING (device)** — NixOS session wrapper real Ly boot and host restart
+  supervision check.
+
+## 7. Engine hardening / peripherals
+
+- [x] **PASS (automated/unit code path)** — developer extras disabled by
+  default; permission requests denied; new-window creation denied; downloads
+  cancelled via default `NetworkSession::download_started`.
+- [x] **PASS (automated)** — WebKit helper processes run under the engine's
+  default sandbox (`bubblewrap` observed in process tree), with no bridge token
+  inherited.
+- [ ] **PENDING (device)** — default DMA-BUF renderer, real fcitx5 input,
+  multi-output/fractional scale, and interactive denial checks.
+
+## 8. Release checks
+
+- [x] `host` unit tests (8), SDK/layout tests (4), manifest check, Core template
+  check, and full nested E2E/security script pass.
+- [x] `nix build .#misty-webdesk --no-link` / flake check after version/README
+  updates.
+- [ ] User approval + `v0.1.0` tag after the real device validation pass.

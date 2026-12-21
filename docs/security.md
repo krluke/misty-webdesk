@@ -1,8 +1,10 @@
-# WebDesk Security Model (Design)
+# WebDesk Security Model
 
-> **Status: Design / Pre-prototype**
+> **Status: Prototype baseline implemented (Phase 3)**
 > This document records the trust boundaries and required checks for
-> `misty-webdesk`. It complements Misty Core's `docs/security.md`.
+> `misty-webdesk`. It complements Misty Core's `docs/security.md`. Automated
+> verification evidence is tracked in
+> [`docs/security-checklist.md`](security-checklist.md).
 
 ## 1. Trust model
 
@@ -94,19 +96,27 @@ Development mode:
 
 Content Security Policy:
 
-- Target production policy (once the host can deliver response headers or a
-  local custom scheme): `default-src 'self'; script-src 'self'; style-src 'self'
-  'unsafe-inline'` (or hashes if practical); `img-src 'self' data:`; `font-src
-  'self'`; `connect-src 'none'`; `object-src 'none'`; `base-uri 'none'`;
-  `frame-ancestors 'none'`.
+- Current production policy (implemented in Phase 3 by the injected start
+  script, inserted into `<head>` as a meta policy before page scripts run):
+  `default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline';
+  img-src 'self' data:; font-src 'self'; connect-src 'none'; media-src 'self';
+  object-src 'none'; frame-src 'none'; worker-src 'none'; base-uri 'none';
+  form-action 'none'`.
+  `frame-ancestors` and `report-uri` are not supported in meta policies; those
+  remain candidates for a future host-controlled header layer.
 - `connect-src 'none'` is intentional: Web UI communication goes through the
   injected bootstrap/message handler, not `fetch`/`EventSource`/WebSocket.
-  Dev mode allows the dev WebSocket origin.
-- If Phase 1 loads pages directly from `/ui/webdesk/` without a host-controlled
-  header layer, CSP will be added as soon as a local custom scheme or response
-  hook is available. Until then, the tokenless `/api` boundary, origin checks,
-  navigation blocking, and capability allowlist remain mandatory. Do not treat
-  CSP as a substitute for those checks.
+  The nested E2E probe verifies that `fetch` is refused and never reaches the
+  origin. Dev mode (browser mock preview) does not use the host bootstrap and
+  is not subject to this production policy.
+- WebKitGTK 6.0 does not let the host attach arbitrary response headers to
+  Misty's `/ui/*` static responses. The meta CSP is best-effort header-less
+  hardening; the tokenless `/api` boundary, origin checks, navigation blocking,
+  capability allowlist, and injected-bootstrap-only RPC remain mandatory. Do not
+  treat CSP as a substitute for those checks.
+- Pages should keep scripts external (the reference UI does). A future
+  host-owned local scheme/response layer can move the policy to real HTTP
+  headers and also enforce it on permitted same-origin navigations.
 
 ## 4. Host RPC capability enforcement
 
@@ -132,24 +142,31 @@ Content Security Policy:
 - Theme patches are passed to Misty's existing validated theme endpoint. Templates
   should reject invalid/oversized patches rather than interpolating unvalidated
   strings into CSS.
-- Mutation calls are rate-limited (initial target: 30/s per surface, matching the
-  bridge's intent) and return stable error codes. The UI never sees raw bridge
-  error bodies.
+- All invocations are rate-limited per surface by a 30-token bucket refilled at
+  30/s (implemented in Phase 3); bursts return `rate-limited` and do not reach
+  the bridge. Pages message JSON is capped at 64 KiB before parsing; template
+  names/payloads retain their 128-byte / 256-KiB bounds. The UI never sees raw
+  bridge error bodies.
 
 ## 5. Web engine hardening
 
 - Use the borrowed engine's own multi-process/sandbox configuration; do not
   disable the WebKit sandbox in production.
 - Do not pass `MISTY_BRIDGE_TOKEN` or unrelated compositor secrets to engine
-  child processes. The host should keep the token in its own process and only
-  communicate with Misty from the host process.
+  child processes. The host removes `MISTY_BRIDGE_TOKEN` from its environment
+  after loading `BridgeConfig` and before GTK/WebKit starts, and its `Debug`
+  output redacts the token. The host keeps the token in its own memory/process
+  and only communicates with Misty from the host process.
 - Disable developer extras/inspector by default; enabling them is an explicit
   developer flag, never the default in a logged-in session.
 - Give the engine a dedicated profile/data/cache directory under the user's state
   or cache directories. Do not share a browser profile with Firefox/Chromium.
+  (Current prototype still uses WebKitGTK's default data manager; a dedicated
+  data directory remains a follow-up.)
 - Deny downloads, new windows, permission prompts, and navigation away from the
-  allowed origin by default. Log blocked actions with the surface id and URL
-  without logging tokens or sensitive payloads.
+  allowed origin by default. Downloads are cancelled via the default
+  `NetworkSession::download_started` handler. Log blocked actions with the
+  surface id and URL without logging tokens or sensitive payloads.
 - Keep WebViews separated per surface so one page's crash does not destroy all
   WebDesk surfaces. The host restarts crashed views with backoff; repeated
   crashes are reported in diagnostics.
@@ -194,7 +211,8 @@ Content Security Policy:
 
 ## 8. Verification checklist
 
-Automated/CI tests and manual checks before a production release:
+Automated/CI tests and manual checks before a production release (current
+pass/fail evidence is tracked in [`docs/security-checklist.md`](security-checklist.md)):
 
 1. **Token isolation:** search WebView DOM/JS/URLs/logs for the token value;
    verify `/api/*` requests from page JS without token return 403 and no token is

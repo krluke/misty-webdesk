@@ -7,20 +7,26 @@ HTML / CSS / JavaScript / TypeScript で構築するためのプロジェクト�
 デスクトップの見た目・アニメーション・操作感を、Misty の宣言的なウィンドウ配置と
 レイアウト契約に結び付け、統一感のある computing environment を作ることを目的とします。
 
-> **Status: Phase 2 prototype (UX, dev workflow, Nix packaging)**
+> **Status: Phase 3 prototype / v0.1.0 release preparation**
 > Phase 1 の Misty Core primitive、Rust `webdesk-host`、参照 `webdesk` Template、SDK/mock、
-> 縦切り検証に加え、Phase 2 で TypeScript の Template ビルド、ブラウザ mock + 自動リロード
-> 開発サーバー、テーマ/モーショントークン、マルチ出力レイアウト、host の manifest 検証・
-> トークン待機・出力 hotplug 対応、Nix flake パッケージと `programs.mistyWebdesk`
-> セッション監督を追加しました。実機 DRM/DMA-BUF/実 fcitx5 の最終検証は実機セッションで
-> 実施予定です。
+> 縦切り検証、Phase 2 の TypeScript Template ビルド、ブラウザ mock + 自動リロード開発
+> サーバー、テーマ/モーショントークン、マルチ出力レイアウト、Nix flake パッケージと
+> `programs.mistyWebdesk` セッション監督に加え、Phase 3 で host のセキュリティ強化
+> (CSP、ナビゲーション検証、rate limit、メッセージサイズ上限、トークン隔離、ダウンロード拒否)、
+> ネスト Misty 上の自動 E2E/セキュリティ検査、性能計測、実機検証スクリプト、リリース準備を
+> 追加しました。実機 DRM/DMA-BUF/実 fcitx5/2 出力の最終検証は、ユーザーによる rebuild・
+> ログイン後に実機セッションで実施予定です。
 >
 > Design docs: [host protocol](docs/protocol.md) /
 > [template manifest](docs/manifest.md) /
 > [security model](docs/security.md) /
+> [security verification checklist](docs/security-checklist.md) /
 > [Phase 0 engine spike report](docs/spike-report.md) /
 > [Phase 1 progress report](docs/phase1-report.md) /
-> [Phase 2 progress report](docs/phase2-report.md)
+> [Phase 2 progress report](docs/phase2-report.md) /
+> [Phase 3 progress report](docs/phase3-report.md) /
+> [device verification procedure](docs/device-verification.md) /
+> [CHANGELOG](CHANGELOG.md)
 >
 > Related core project: [krluke/misty](https://github.com/krluke/misty)
 
@@ -738,21 +744,31 @@ misty-webdesk/
    - パフォーマンス（damage、アニメーション、静止時アイドル）、
      再起動、エラー隔離を確認する
 
-### 11.3 起動・検証コマンドの例（将来）
+### 11.3 起動・検証コマンド
 
 ```sh
+# 基本チェック (TS build / SDK / manifest / host cargo tests / template check)
+npm run check
+
+# ネスト Misty 上での自動 E2E + セキュリティ検査
+# (Misty の devShell 内で実行。詳細は docs/phase3-report.md)
+scripts/e2e-host.sh
+
+# 性能計測 (idle 参照 UI + フルスクリーン CSS アニメーション)
+scripts/perf-host.sh
+
+# 実機のログイン済み DRM セッションに対する読み取り専用チェック
+scripts/device-verify-webdesk.sh
+
 # Template の検証
 misty-compositor --check-template webdesk
 
 # 外部テンプレートディレクトリで起動
 MISTY_TEMPLATE_DIR=~/my-templates misty-compositor --template webdesk
-
-# Web host の開発起動例 (予定)
-MISTY_WEBDESK_URL=http://127.0.0.1:5173 webdesk-host --dev
 ```
 
-実際のコマンド名・環境変数・ビルド設定は実装時にこの README と
-`docs/development.md` を更新して確定します。
+実機手順は `docs/device-verification.md`、セキュリティ検証結果は
+`docs/security-checklist.md` を参照してください。
 
 ---
 

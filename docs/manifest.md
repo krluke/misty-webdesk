@@ -203,5 +203,7 @@ surfaces if a narrower capability set is required.
    and auto exclusive zones; confirm on real Misty DRM.
 3. Multi-page per surface vs one WebView per page; the initial implementation
    assumes one page/WebView per surface and a SPA query switch inside a surface.
-4. CSP delivery strategy for production pages (injected meta tag vs local custom
-   scheme/proxy); see `security.md`.
+4. CSP delivery strategy for production pages: Phase 3 implements an injected
+   meta tag in `<head>` at document start (see `security.md`); a future
+   host-owned local scheme/proxy with real response headers remains an
+   optional hardening step.

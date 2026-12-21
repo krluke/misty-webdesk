@@ -45,5 +45,9 @@
         mistyWebdesk = import ./nix/module.nix self;
         default = self.nixosModules.mistyWebdesk;
       };
+
+      checks = forAllSystems (pkgs: {
+        inherit (self.packages.${pkgs.stdenv.hostPlatform.system}) webdesk-host misty-webdesk;
+      });
     };
 }
