@@ -1,4 +1,4 @@
-# webdesk-host (Phase 5)
+# webdesk-host (Phase 6)
 
 Rust host for Misty WebDesk using WebKitGTK 6.0 + GTK4 + `gtk4-layer-shell`.
 
@@ -29,8 +29,11 @@ The host is a normal Wayland client process owned by the user:
 - enforces a host method allowlist, the 64 KiB page-message cap, and a per-surface
   30-token / 30-per-second rate limit
 - blocks external navigation (URL-parsed same-origin/path check including
-  percent-encoded traversal), new windows, permission prompts, and downloads;
-  developer extras remain disabled unless console debug logging is enabled
+  percent-encoded traversal), new windows, permission prompts, script dialogs,
+  file/color choosers, printing, notifications, and downloads; settings disable
+  file/data URL access, encrypted media, media streams, clipboard JS access, and
+  automatic windows; developer extras remain disabled unless console debug
+  logging is enabled
 
 ## Build and run
 
@@ -95,9 +98,10 @@ scripts/perf-host.sh
 scripts/device-verify-webdesk.sh
 ```
 
-See `docs/phase3-report.md`, `docs/phase4-report.md`, `docs/phase5-report.md`,
+See `docs/phase3-report.md` through `docs/phase6-report.md`,
 `docs/security-checklist.md`, and `docs/device-verification.md` for measured
-results, provider behavior, and the remaining device checklist.
+results, provider behavior, peripheral denials, and the remaining device
+checklist.
 
 ## Current limitations
 

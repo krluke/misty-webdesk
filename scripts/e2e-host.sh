@@ -490,6 +490,10 @@ case "$webgl_value" in
   *) fail "WebGL context unavailable in nested host probe: $webgl_value" ;;
 esac
 check_eq webgl-clear 0,255,0,255
+check_eq geo-permission denied:1
+check_eq dialog-confirm dismissed
+check_eq dialog-alert returned
+check_eq file-chooser-attempt done
 check_eq oversize-message dropped
 check_contains rate-limit 'limited:'
 check_contains nav-before "$SEC_BASE/probe.html"
@@ -501,13 +505,14 @@ if grep -q '^/fetch-probe$' "$TMP/requests.log"; then
 fi
 for marker in \
   "blocked navigation outside ui base" \
+  "blocked script dialog" \
   "denied method" \
   "denied capability" \
   "dropped oversized page message" \
   "rate limited invocation"; do
   grep -q "$marker" "$TMP/security-host.log" || fail "security host log missing marker: $marker"
 done
-pass "navigation/new-window/CSP/fetch denials observed in host diagnostics"
+pass "navigation/new-window/dialog/CSP/fetch denials observed in host diagnostics"
 
 check_eq template-bootstrap present
 check_eq template-surface-id template-probe

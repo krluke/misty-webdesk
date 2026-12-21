@@ -94,12 +94,17 @@ is listed in `docs/device-verification.md`.
 
 - [x] **PASS (automated/unit code path)** — developer extras disabled by
   default; permission requests denied; new-window creation denied; downloads
-  cancelled via default `NetworkSession::download_started`.
+  cancelled via the dedicated `NetworkSession::download_started` handler.
+- [x] **PASS (automated)** — geolocation permission denied, script `confirm`/
+  `alert` dismissed/returned without modal UI or host crash, file-chooser click
+  cancelled, host logs `blocked script dialog`; file/color chooser, print, and
+  notification denial handlers are installed; file URL/data top-navigation/
+  encrypted media/media stream/clipboard/automatic windows disabled in settings.
 - [x] **PASS (automated)** — WebKit helper processes run under the engine's
   default sandbox (`bubblewrap` observed in process tree), with no bridge token
   inherited.
 - [ ] **PENDING (device)** — default DMA-BUF renderer, real fcitx5 input,
-  multi-output/fractional scale, and interactive denial checks.
+  multi-output/fractional scale, and interactive peripheral checks.
 
 ## 8. User-defined providers (Phase 4)
 

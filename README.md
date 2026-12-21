@@ -7,7 +7,7 @@ HTML / CSS / JavaScript / TypeScript で構築するためのプロジェクト�
 デスクトップの見た目・アニメーション・操作感を、Misty の宣言的なウィンドウ配置と
 レイアウト契約に結び付け、統一感のある computing environment を作ることを目的とします。
 
-> **Status: Phase 5 prototype / v0.1.0 release preparation**
+> **Status: Phase 6 prototype / v0.1.0 release preparation**
 > Phase 1 の Misty Core primitive、Rust `webdesk-host`、参照 `webdesk` Template、SDK/mock、
 > 縦切り検証、Phase 2 の TypeScript Template ビルド・ブラウザ mock + 自動リロード開発
 > サーバー・テーマ/モーショントークン・マルチ出力レイアウト・Nix flake パッケージと
@@ -15,7 +15,8 @@ HTML / CSS / JavaScript / TypeScript で構築するためのプロジェクト�
 > 性能計測・実機検証スクリプト・リリース準備、Phase 4 の manifest 宣言型
 > **ユーザー定義プロバイダ**に加え、Phase 5 で header 相当の
 > `default-content-security-policy`、専用 WebKit profile data/cache、Canvas/WebGL2
-> 隔離ビュー実現性検証を追加しました。実機 DRM/DMA-BUF/実 fcitx5/2 出力の最終検証は、
+> 隔離ビュー実現性検証、Phase 6 で script dialog / 権限 / file chooser / print /
+> notification 拒否と設定硬化を追加しました。実機 DRM/DMA-BUF/実 fcitx5/2 出力の最終検証は、
 > ユーザーによる rebuild・ログイン後に実機セッションで実施予定です。
 >
 > Design docs: [host protocol](docs/protocol.md) /
@@ -29,6 +30,7 @@ HTML / CSS / JavaScript / TypeScript で構築するためのプロジェクト�
 > [Phase 3 progress report](docs/phase3-report.md) /
 > [Phase 4 progress report](docs/phase4-report.md) /
 > [Phase 5 progress report](docs/phase5-report.md) /
+> [Phase 6 progress report](docs/phase6-report.md) /
 > [device verification procedure](docs/device-verification.md) /
 > [CHANGELOG](CHANGELOG.md)
 >
@@ -904,6 +906,14 @@ MISTY_TEMPLATE_DIR=~/my-templates misty-compositor --template webdesk
   （`$XDG_STATE_HOME/misty-webdesk/webkit-data` / `$XDG_CACHE_HOME/...`）
 - Canvas 2D / WebGL2 を本番 CSP 下の隔離 surface で検証（WebGL 2.0 + pixel readback）
 - E2E/perf のポートを WebKit restricted ports を避ける範囲へ変更
+
+### Phase 6 — WebKit 周辺 API 拒否・設定硬化（完了: 2026-12-21）
+
+- script dialog（alert/confirm/prompt）を非同期 close で抑止し、confirm=false /
+  prompt="" を返却
+- file/color chooser キャンセル、print 拒否、notification 拒否
+- file URL/data navigation/encrypted media/media stream/clipboard/自動 window を設定で無効化
+- geolocation 拒否・dialog・file chooser 試行を E2E probe で検証
 
 ### 今後の発展（優先度順）
 

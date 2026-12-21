@@ -172,6 +172,55 @@ async function main() {
   } catch (_) {}
   await report("newwindow", opened ? "opened" : "blocked");
 
+  // Peripheral / dialog denials: permission prompts, dialogs, printing and file
+  // choosers must be cancelled by the host without leaving UI behind.
+  const geoResult = await new Promise((resolve) => {
+    if (!navigator.geolocation) {
+      resolve("unavailable");
+      return;
+    }
+    let done = false;
+    const finish = (value) => {
+      if (done) return;
+      done = true;
+      resolve(value);
+    };
+    try {
+      navigator.geolocation.getCurrentPosition(
+        () => finish("allowed"),
+        (err) => finish(`denied:${err && err.code}`),
+        { timeout: 1500, maximumAge: 0 },
+      );
+    } catch (err) {
+      finish(`error:${String(err).slice(0, 40)}`);
+    }
+    setTimeout(() => finish("timeout"), 2000);
+  });
+  await report("geo-permission", geoResult);
+
+  let confirmResult = "error";
+  try {
+    confirmResult = window.confirm("probe confirm") ? "accepted" : "dismissed";
+  } catch (_) {}
+  await report("dialog-confirm", confirmResult);
+
+  let dialogResult = "error";
+  try {
+    window.alert("probe alert");
+    dialogResult = "returned";
+  } catch (_) {}
+  await report("dialog-alert", dialogResult);
+
+  try {
+    const fileInput = document.createElement("input");
+    fileInput.type = "file";
+    fileInput.style.display = "none";
+    document.body.append(fileInput);
+    fileInput.click();
+  } catch (_) {}
+  await wait(200);
+  await report("file-chooser-attempt", "done");
+
   const oversized = await Promise.race([
     w
       .invoke("state.snapshot", { pad: "x".repeat(80 * 1024) })

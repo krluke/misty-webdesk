@@ -177,10 +177,15 @@ Content Security Policy:
   `$XDG_STATE_HOME/misty-webdesk/webkit-data` and
   `$XDG_CACHE_HOME/misty-webdesk/webkit-cache` (falling back to an ephemeral
   session with a diagnostic if directories cannot be created).
-- Deny downloads, new windows, permission prompts, and navigation away from the
-  allowed origin by default. Downloads are cancelled via the default
-  `NetworkSession::download_started` handler. Log blocked actions with the
-  surface id and URL without logging tokens or sensitive payloads.
+- Deny downloads, new windows, permission prompts, script dialogs, file/color
+  choosers, printing, notifications, and navigation away from the allowed
+  origin by default. Downloads are cancelled via the dedicated
+  `NetworkSession::download_started` handler; script dialogs are asynchronously
+  closed with confirm=false/prompt=""; file/color chooser requests are cancelled;
+  print returns TRUE to cancel; notifications are closed and rejected.
+  Settings disable file-URL access, data-URL top navigation, encrypted media,
+  media streams, clipboard JS access, and automatic windows. Log blocked actions
+  with the surface id and URL without logging tokens or sensitive payloads.
 - Keep WebViews separated per surface so one page's crash does not destroy all
   WebDesk surfaces. The host restarts crashed views with backoff; repeated
   crashes are reported in diagnostics.

@@ -872,6 +872,13 @@ fn create_view(
     let settings = Settings::new();
     settings.set_enable_javascript(true);
     settings.set_enable_developer_extras(false);
+    settings.set_allow_file_access_from_file_urls(false);
+    settings.set_allow_universal_access_from_file_urls(false);
+    settings.set_allow_top_navigation_to_data_urls(false);
+    settings.set_enable_encrypted_media(false);
+    settings.set_enable_media_stream(false);
+    settings.set_javascript_can_access_clipboard(false);
+    settings.set_javascript_can_open_windows_automatically(false);
     let debug_console = std::env::var("WEBDESK_DEBUG").ok().as_deref() == Some("1");
     settings.set_enable_write_console_messages_to_stdout(debug_console);
     let view = WebView::builder()
@@ -947,6 +954,61 @@ fn create_view(
         true
     });
     view.connect_create(|_view, _action| None);
+    {
+        let surface_id = spec.id.clone();
+        view.connect_run_file_chooser(move |_view, request| {
+            eprintln!("webdesk-host: blocked file chooser surface={surface_id}");
+            request.cancel();
+            true
+        });
+    }
+    {
+        let surface_id = spec.id.clone();
+        view.connect_run_color_chooser(move |_view, request| {
+            eprintln!("webdesk-host: blocked color chooser surface={surface_id}");
+            request.cancel();
+            true
+        });
+    }
+    {
+        let surface_id = spec.id.clone();
+        view.connect_script_dialog(move |_view, dialog| {
+            eprintln!("webdesk-host: blocked script dialog surface={surface_id}");
+            // Close asynchronously after returning TRUE: WebKitGTK documents
+            // that a handler may keep a ref and close later, which avoids
+            // tearing down the dialog while the signal emission is active.
+            let dialog = dialog.clone();
+            glib::idle_add_local_once(move || {
+                match dialog.dialog_type() {
+                    webkit6::ScriptDialogType::Confirm
+                    | webkit6::ScriptDialogType::BeforeUnloadConfirm => {
+                        dialog.confirm_set_confirmed(false);
+                    }
+                    webkit6::ScriptDialogType::Prompt => {
+                        dialog.prompt_set_text("");
+                    }
+                    _ => {}
+                }
+                dialog.close();
+            });
+            true
+        });
+    }
+    {
+        let surface_id = spec.id.clone();
+        view.connect_print(move |_view, _operation| {
+            eprintln!("webdesk-host: blocked print surface={surface_id}");
+            true
+        });
+    }
+    {
+        let surface_id = spec.id.clone();
+        view.connect_show_notification(move |_view, notification| {
+            eprintln!("webdesk-host: blocked notification surface={surface_id}");
+            notification.close();
+            true
+        });
+    }
 
     window.set_child(Some(&view));
     {

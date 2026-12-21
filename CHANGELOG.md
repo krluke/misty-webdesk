@@ -4,6 +4,12 @@
 
 ### Added
 
+- **Peripheral/dialog denials (Phase 6)**: WebView signals now cancel file/color
+  choosers, close script dialogs (confirm=false/prompt="", async close after
+  returning TRUE), reject printing and notifications, and harden settings
+  (file URL access, data-URL top navigation, encrypted media, media stream,
+  clipboard JS access, automatic windows). Security probe verifies geolocation
+  denial, confirm/alert dismissal, and file-chooser click handling.
 - **Engine isolation / rich content (Phase 5)**: production CSP now uses
   WebKitGTK's header-like `default-content-security-policy` property (applies to
   all loaded content/navigation, includes `frame-ancestors 'none'`) instead of
