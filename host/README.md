@@ -1,4 +1,4 @@
-# webdesk-host (Phase 4)
+# webdesk-host (Phase 5)
 
 Rust host for Misty WebDesk using WebKitGTK 6.0 + GTK4 + `gtk4-layer-shell`.
 
@@ -12,7 +12,11 @@ The host is a normal Wayland client process owned by the user:
 - creates one layer-shell `GtkApplicationWindow` + `WebKitWebView` per declared
   surface and matching output
 - injects the `<host>/src/bootstrap.js` RPC bootstrap (no bridge token is
-  exposed) and a production CSP meta policy in `<head>`
+  exposed) and applies a production CSP through WebKitGTK's header-like
+  `default-content-security-policy` property
+- uses a dedicated `WebKitNetworkSession` under
+  `$XDG_STATE_HOME/misty-webdesk/webkit-data` and
+  `$XDG_CACHE_HOME/misty-webdesk/webkit-cache` (ephemeral fallback on failure)
 - keeps a normalized Mirror of Misty windows/outputs/template state via bridge
   snapshots + SSE `/events` + 1 Hz stats refresh
 - forwards capability-checked high-level commands (`windows.*` including
@@ -91,15 +95,12 @@ scripts/perf-host.sh
 scripts/device-verify-webdesk.sh
 ```
 
-See `docs/phase3-report.md`, `docs/phase4-report.md`,
+See `docs/phase3-report.md`, `docs/phase4-report.md`, `docs/phase5-report.md`,
 `docs/security-checklist.md`, and `docs/device-verification.md` for measured
 results, provider behavior, and the remaining device checklist.
 
 ## Current limitations
 
-- CSP is delivered by the injected start script as a `<head>` meta policy;
-  WebKitGTK 6.0 cannot attach arbitrary headers to Misty's `/ui/*` responses yet.
-  Scripts should stay external (the reference UI does).
 - Host supervision is provided by the NixOS module session wrapper; a systemd
   user service variant and real Ly boot verification remain for the device
   validation pass.
@@ -108,5 +109,3 @@ results, provider behavior, and the remaining device checklist.
   when final surface geometry is specified.
 - Real DRM output, WebKitGTK DMA-BUF rendering, fractional scale and real
   multi-output hotplug verification remain for the device validation pass.
-- WebKitGTK still uses its default data manager rather than a dedicated
-  WebDesk profile directory.

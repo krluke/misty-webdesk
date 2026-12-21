@@ -17,7 +17,8 @@ MISTY_BIN="${MISTY_BIN:-$ROOT/../Compositor/target/debug/misty-compositor}"
 HOST_BIN="${WEBDESK_HOST_BIN:-$ROOT/host/target/debug/webdesk-host}"
 PARENT_WAYLAND="${WAYLAND_DISPLAY:-}"
 RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
-PORT="${E2E_BRIDGE_PORT:-$((3960 + (RANDOM % 200)))}"
+# Avoid ports WebKit treats as restricted (for example 4045, 4190).
+PORT="${E2E_BRIDGE_PORT:-$((4500 + (RANDOM % 200)))}"
 SOCKET="wayland-misty-webdesk-e2e-$$"
 TOKEN="webdesk-e2e-$$-${RANDOM}"
 BASE="http://127.0.0.1:$PORT"
@@ -248,6 +249,8 @@ env -u GTK_IM_MODULE -u QT_IM_MODULE -u XMODIFIERS \
   -u LD_LIBRARY_PATH -u __EGL_VENDOR_LIBRARY_DIRS -u LIBGL_DRIVERS_PATH \
   XDG_RUNTIME_DIR="$RUNTIME_DIR" \
   WAYLAND_DISPLAY="$SOCKET" \
+  XDG_STATE_HOME="$TMP/host-state" \
+  XDG_CACHE_HOME="$TMP/host-cache" \
   MISTY_BRIDGE_PORT="$PORT" \
   MISTY_BRIDGE_TOKEN="$TOKEN" \
   WEBKIT_DISABLE_DMABUF_RENDERER=1 \
@@ -292,6 +295,10 @@ if grep -q 'CONSOLE SECURITY ERROR' "$TMP/host.log"; then
   fail "reference UI triggered a CSP/security console error"
 fi
 pass "reference panel loads under production CSP without security errors"
+[ -d "$TMP/host-state/misty-webdesk/webkit-data" ] || fail "dedicated WebKit data directory missing"
+[ -d "$TMP/host-cache/misty-webdesk/webkit-cache" ] || fail "dedicated WebKit cache directory missing"
+grep -q 'WebKit profile data=' "$TMP/host.log" || fail "host did not report dedicated WebKit profile"
+pass "host uses dedicated WebKit profile data/cache directories"
 curl -fsS --max-time 3 "$BASE/ui/webdesk/app.js" -D "$TMP/ui.headers" -o /dev/null
 grep -qi '^Cache-Control: no-cache' "$TMP/ui.headers" || fail "missing /ui Cache-Control"
 grep -qi '^X-Content-Type-Options: nosniff' "$TMP/ui.headers" || fail "missing /ui nosniff"
@@ -356,6 +363,8 @@ env -u GTK_IM_MODULE -u QT_IM_MODULE -u XMODIFIERS \
   -u LD_LIBRARY_PATH -u __EGL_VENDOR_LIBRARY_DIRS -u LIBGL_DRIVERS_PATH \
   XDG_RUNTIME_DIR="$RUNTIME_DIR" \
   WAYLAND_DISPLAY="$SOCKET" \
+  XDG_STATE_HOME="$TMP/host-state" \
+  XDG_CACHE_HOME="$TMP/host-cache" \
   MISTY_BRIDGE_PORT="$PORT" \
   MISTY_BRIDGE_TOKEN="$TOKEN" \
   WEBKIT_DISABLE_DMABUF_RENDERER=1 \
@@ -423,6 +432,8 @@ env -u GTK_IM_MODULE -u QT_IM_MODULE -u XMODIFIERS \
   -u LD_LIBRARY_PATH -u __EGL_VENDOR_LIBRARY_DIRS -u LIBGL_DRIVERS_PATH \
   XDG_RUNTIME_DIR="$RUNTIME_DIR" \
   WAYLAND_DISPLAY="$SOCKET" \
+  XDG_STATE_HOME="$TMP/host-state" \
+  XDG_CACHE_HOME="$TMP/host-cache" \
   MISTY_BRIDGE_PORT="$PORT" \
   MISTY_BRIDGE_TOKEN="$TOKEN" \
   WEBKIT_DISABLE_DMABUF_RENDERER=1 \
@@ -470,9 +481,15 @@ check_contains baseline-surface-list 'ok:'
 for key in denied-template denied-windows denied-stats denied-surface denied-providers denied-unknown denied-eval denied-raw denied-root; do
   check_eq "$key" err:forbidden
 done
-check_contains csp-meta "default-src 'self'"
-check_contains csp-meta "connect-src 'none'"
 check_eq csp-fetch blocked
+check_eq canvas2d ok
+webgl_value="$(report_value webgl)"
+echo "INFO: canvas/webgl probe: $webgl_value"
+case "$webgl_value" in
+  ok:*) ;;
+  *) fail "WebGL context unavailable in nested host probe: $webgl_value" ;;
+esac
+check_eq webgl-clear 0,255,0,255
 check_eq oversize-message dropped
 check_contains rate-limit 'limited:'
 check_contains nav-before "$SEC_BASE/probe.html"
@@ -562,6 +579,8 @@ env -u GTK_IM_MODULE -u QT_IM_MODULE -u XMODIFIERS \
   -u LD_LIBRARY_PATH -u __EGL_VENDOR_LIBRARY_DIRS -u LIBGL_DRIVERS_PATH \
   XDG_RUNTIME_DIR="$RUNTIME_DIR" \
   WAYLAND_DISPLAY="$SOCKET" \
+  XDG_STATE_HOME="$TMP/host-state" \
+  XDG_CACHE_HOME="$TMP/host-cache" \
   MISTY_BRIDGE_URL="$PROXY_BASE" \
   MISTY_BRIDGE_PORT="$PORT" \
   MISTY_BRIDGE_TOKEN="$TOKEN" \

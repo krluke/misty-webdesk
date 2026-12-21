@@ -51,7 +51,10 @@ checks:
 - `/api/layers` has `webdesk-background` and a top `webdesk-panel` with
   `exclusive_zone=40` (one per output);
 - `webdesk-host` is running, does not have `WEBKIT_DISABLE_DMABUF_RENDERER=1`,
-  and its WebKitWebProcess/NetworkProcess children exist;
+  creates/uses the dedicated WebKit profile dirs under
+  `$XDG_STATE_HOME/misty-webdesk/webkit-data` and
+  `$XDG_CACHE_HOME/misty-webdesk/webkit-cache`, and has WebKitWebProcess/
+  NetworkProcess children;
 - the bridge token is absent from host child environments/command lines;
 - optional fcitx5 and session wrapper detection.
 

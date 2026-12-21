@@ -45,7 +45,6 @@ function collectStrings() {
   try {
     resources = performance.getEntriesByType("resource").map((entry) => entry.name);
   } catch (_) {}
-  const meta = document.querySelector('meta[http-equiv="Content-Security-Policy"]');
   return JSON.stringify({
     href: location.href,
     origin: location.origin,
@@ -57,7 +56,6 @@ function collectStrings() {
     webdeskText,
     resources,
     globals: Object.getOwnPropertyNames(window),
-    metaCsp: meta ? meta.getAttribute("content") : "",
   });
 }
 
@@ -81,6 +79,43 @@ async function probeCall(key, w, method, params) {
   }
 }
 
+async function probeGraphics() {
+  const canvas2d = document.createElement("canvas");
+  canvas2d.width = 32;
+  canvas2d.height = 32;
+  document.body.append(canvas2d);
+  let ctx2d = null;
+  try {
+    ctx2d = canvas2d.getContext("2d");
+    if (ctx2d) {
+      ctx2d.fillStyle = "#00ff88";
+      ctx2d.fillRect(0, 0, 32, 32);
+    }
+  } catch (_) {}
+  await report("canvas2d", ctx2d ? "ok" : "unavailable");
+
+  const canvasGl = document.createElement("canvas");
+  canvasGl.width = 64;
+  canvasGl.height = 64;
+  document.body.append(canvasGl);
+  let gl = null;
+  let detail = "no-context";
+  try {
+    gl = canvasGl.getContext("webgl2") || canvasGl.getContext("webgl");
+    if (gl) {
+      detail = String(gl.getParameter(gl.VERSION));
+      gl.clearColor(0, 1, 0, 1);
+      gl.clear(gl.COLOR_BUFFER_BIT);
+      const pixel = new Uint8Array(4);
+      gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
+      await report("webgl-clear", Array.from(pixel).join(","));
+    }
+  } catch (err) {
+    detail = String(err).slice(0, 80);
+  }
+  await report("webgl", gl ? `ok:${detail}` : `unavailable:${detail}`);
+}
+
 async function main() {
   const w = window.__webdesk;
   if (!w) {
@@ -89,8 +124,6 @@ async function main() {
     return;
   }
   await report("bootstrap", "present");
-  const meta = document.querySelector('meta[http-equiv="Content-Security-Policy"]');
-  await report("csp-meta", meta ? meta.getAttribute("content") || "" : "missing");
 
   try {
     const snapshot = await withTimeout(w.ready, 4000, "ready");
@@ -105,6 +138,7 @@ async function main() {
 
   await report("surface-id", (w.surface && w.surface.id) || "none");
   await scanForToken();
+  await probeGraphics();
 
   await probeCall("baseline-snapshot", w, "state.snapshot", {});
   await probeCall("baseline-host-info", w, "host.info", {});

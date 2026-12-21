@@ -169,6 +169,13 @@ else
   else
     pass "host uses default WebKit DMA-BUF renderer (no disable flag)"
   fi
+  STATE_BASE="${XDG_STATE_HOME:-$HOME/.local/state}"
+  CACHE_BASE="${XDG_CACHE_HOME:-$HOME/.cache}"
+  if [ -d "$STATE_BASE/misty-webdesk/webkit-data" ] && [ -d "$CACHE_BASE/misty-webdesk/webkit-cache" ]; then
+    pass "dedicated WebKit profile directories present"
+  else
+    fail "dedicated WebKit profile directories missing (old host binary?)"
+  fi
   if tr '\0' ' ' <"/proc/$HOST_PID/cmdline" 2>/dev/null | grep -Fq -- "$TOKEN"; then
     fail "bridge token appears in host command line"
   fi

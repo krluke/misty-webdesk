@@ -13,8 +13,9 @@ use std::{
     cell::RefCell,
     collections::HashMap,
     env,
-    fs::File,
+    fs::{self, File},
     io::Read,
+    path::PathBuf,
     process::{Command, Stdio},
     rc::{Rc, Weak},
     sync::{mpsc, Arc, Mutex},
@@ -23,11 +24,12 @@ use std::{
 };
 use url::Url;
 use webkit6::{
-    gio::prelude::ListModelExt, glib, prelude::*, LoadEvent, Settings, UserContentInjectedFrames,
-    UserContentManager, UserScript, UserScriptInjectionTime, WebView,
+    gio::prelude::ListModelExt, glib, prelude::*, LoadEvent, NetworkSession, Settings,
+    UserContentInjectedFrames, UserContentManager, UserScript, UserScriptInjectionTime, WebView,
 };
 
 const BOOTSTRAP_JS: &str = include_str!("bootstrap.js");
+const PRODUCTION_CSP: &str = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'none'; media-src 'self'; object-src 'none'; frame-src 'none'; worker-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 const MAX_PAGE_MESSAGE: usize = 64 * 1024;
 const MAX_TEMPLATE_PAYLOAD: usize = 256 * 1024;
 const MAX_PROVIDER_BYTES: usize = 64 * 1024;
@@ -149,6 +151,48 @@ impl ProviderStore {
             .ok()
             .and_then(|inner| inner.providers.get(id).cloned())
     }
+}
+
+fn webkit_profile_paths() -> (PathBuf, PathBuf) {
+    let home = env::var_os("HOME")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("."));
+    let state_base = env::var_os("XDG_STATE_HOME")
+        .map(PathBuf::from)
+        .filter(|path| path.is_absolute())
+        .unwrap_or_else(|| home.join(".local/state"));
+    let cache_base = env::var_os("XDG_CACHE_HOME")
+        .map(PathBuf::from)
+        .filter(|path| path.is_absolute())
+        .unwrap_or_else(|| home.join(".cache"));
+    (
+        state_base.join("misty-webdesk/webkit-data"),
+        cache_base.join("misty-webdesk/webkit-cache"),
+    )
+}
+
+fn create_network_session() -> NetworkSession {
+    let (data_dir, cache_dir) = webkit_profile_paths();
+    if let Err(err) = fs::create_dir_all(&data_dir).and_then(|_| fs::create_dir_all(&cache_dir)) {
+        eprintln!(
+            "webdesk-host: cannot create WebKit profile directories: {err}; using ephemeral session"
+        );
+        return NetworkSession::new_ephemeral();
+    }
+    let session = NetworkSession::new(
+        Some(data_dir.to_string_lossy().as_ref()),
+        Some(cache_dir.to_string_lossy().as_ref()),
+    );
+    session.connect_download_started(|_session, download| {
+        eprintln!("webdesk-host: blocked download");
+        download.cancel();
+    });
+    eprintln!(
+        "webdesk-host: WebKit profile data={} cache={}",
+        data_dir.display(),
+        cache_dir.display()
+    );
+    session
 }
 
 fn now_unix_ms() -> u64 {
@@ -347,6 +391,7 @@ impl RateLimit {
 struct AppState {
     shared: Rc<Shared>,
     app: gtk::Application,
+    network_session: NetworkSession,
     views: Vec<ViewEntry>,
     surface_visible: HashMap<String, bool>,
     rate_limits: HashMap<String, RateLimit>,
@@ -761,7 +806,7 @@ fn create_view(
     monitor: Option<gtk::gdk::Monitor>,
     output: String,
 ) {
-    let (view_id, app, shared) = {
+    let (view_id, app, shared, network_session) = {
         let mut st = rc.borrow_mut();
         let view_id = st.next_view_id;
         st.next_view_id = st.next_view_id.wrapping_add(1);
@@ -770,7 +815,8 @@ fn create_view(
         }
         let app = st.app.clone();
         let shared = st.shared.clone();
-        (view_id, app, shared)
+        let network_session = st.network_session.clone();
+        (view_id, app, shared, network_session)
     };
     let spec = shared.manifest.surfaces[surface_idx].clone();
     let weak: Weak<RefCell<AppState>> = Rc::downgrade(rc);
@@ -829,6 +875,8 @@ fn create_view(
     let debug_console = std::env::var("WEBDESK_DEBUG").ok().as_deref() == Some("1");
     settings.set_enable_write_console_messages_to_stdout(debug_console);
     let view = WebView::builder()
+        .network_session(&network_session)
+        .default_content_security_policy(PRODUCTION_CSP)
         .settings(&settings)
         .user_content_manager(&ucm)
         .build();
@@ -1571,12 +1619,7 @@ fn main() {
                 "webdesk-host: layer-shell protocol version {}",
                 gtk4_layer_shell::protocol_version()
             );
-            if let Some(session) = webkit6::NetworkSession::default() {
-                session.connect_download_started(|_session, download| {
-                    eprintln!("webdesk-host: blocked download");
-                    download.cancel();
-                });
-            }
+            let network_session = create_network_session();
             let initial_visible: HashMap<String, bool> = shared
                 .manifest
                 .surfaces
@@ -1586,6 +1629,7 @@ fn main() {
             let rc = Rc::new(RefCell::new(AppState {
                 shared: shared.clone(),
                 app: app.clone(),
+                network_session,
                 views: Vec::new(),
                 surface_visible: initial_visible,
                 rate_limits: HashMap::new(),

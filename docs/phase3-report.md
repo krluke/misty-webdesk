@@ -34,8 +34,9 @@
   object-src 'none'; frame-src 'none'; worker-src 'none'; base-uri 'none';
   form-action 'none'`.
   WebKitGTK 6.0 cannot add arbitrary response headers to Misty's static `/ui`
-  responses, so this startup meta injection is the delivery mechanism; pages
-  should keep scripts external (the reference UI already does).
+  responses, so this startup meta injection was the Phase 3 delivery mechanism;
+  Phase 5 replaced it with the header-equivalent
+  `default-content-security-policy` property. Pages keep scripts external.
 - **Diagnostics**: SSE reconnect logs `bridge event stream connected`; denied
   capability/method, oversized message, and rate-limit events are visible in
   host logs without secrets.
@@ -163,10 +164,10 @@ the user rebuilds and logs into a Misty WebDesk session, run the checklist in
 
 ## 4. Known limitations / follow-ups
 
-- CSP is delivered via an injected `<meta>` in `<head>` rather than an HTTP
-  header; this works for the reference UI and is verified by E2E, but a future
-  host-owned local scheme/response layer would allow a real header and stricter
-  handling of allowed same-origin navigations.
+- CSP was delivered via an injected `<meta>` in `<head>` in Phase 3; this was
+  replaced in Phase 5 by WebKitGTK's header-equivalent
+  `default-content-security-policy` property (including `frame-ancestors
+  'none'`). See `docs/phase5-report.md`.
 - The scripted `window.open` security probe is blocked by WebKit before
   `connect_create` logs; the host create handler still denies all real
   new-window requests and should be observed during device interaction tests.

@@ -4,6 +4,14 @@
 
 ### Added
 
+- **Engine isolation / rich content (Phase 5)**: production CSP now uses
+  WebKitGTK's header-like `default-content-security-policy` property (applies to
+  all loaded content/navigation, includes `frame-ancestors 'none'`) instead of
+  bootstrap meta injection. The host creates a dedicated `WebKitNetworkSession`
+  with `$XDG_STATE_HOME/misty-webdesk/webkit-data` and
+  `$XDG_CACHE_HOME/misty-webdesk/webkit-cache` (ephemeral fallback). Nested E2E
+  verifies Canvas 2D and WebGL2 context creation + pixel readback under the
+  production CSP, and avoids WebKit restricted ports for test bridges.
 - **User-defined providers (Phase 4)**: manifest `providers` supports `file`
   (absolute path, bounded read) and shell-free `command` (argv list, timeout,
   64 KiB stdout cap) sources with `text`/`json` formats and periodic polling.
@@ -43,8 +51,9 @@
   percent-decoded traversal rejection.
 - Host method allowlist plus per-surface capability enforcement.
 - 64 KiB page-message limit and per-surface 30/s rate limit (30 token burst).
-- Production CSP meta policy injected at document start in `<head>`
-  (`connect-src 'none'`, external scripts/objects/frames/workers blocked).
+- Production CSP (`connect-src 'none'`, external scripts/objects/frames/workers
+  blocked); delivered via bootstrap meta in Phase 3 and upgraded to WebKitGTK's
+  header-like `default-content-security-policy` in Phase 5.
 - `MISTY_BRIDGE_TOKEN` removed from host environment before WebKit child
   startup; `BridgeConfig` debug output redacted; engine children verified free
   of the token.

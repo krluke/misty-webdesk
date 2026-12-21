@@ -9,7 +9,8 @@ MISTY_BIN="${MISTY_BIN:-$ROOT/../Compositor/target/debug/misty-compositor}"
 HOST_BIN="${WEBDESK_HOST_BIN:-$ROOT/host/target/debug/webdesk-host}"
 PARENT_WAYLAND="${WAYLAND_DISPLAY:-}"
 RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
-PORT="${PERF_BRIDGE_PORT:-$((4160 + (RANDOM % 100)))}"
+# Avoid ports WebKit treats as restricted (for example 4045, 4190).
+PORT="${PERF_BRIDGE_PORT:-$((4800 + (RANDOM % 100)))}"
 SOCKET="wayland-misty-webdesk-perf-$$"
 TOKEN="webdesk-perf-$$-${RANDOM}"
 BASE="http://127.0.0.1:$PORT"
@@ -110,6 +111,7 @@ START_MS="$(date +%s%3N)"
 env -u GTK_IM_MODULE -u QT_IM_MODULE -u XMODIFIERS \
   -u LD_LIBRARY_PATH -u __EGL_VENDOR_LIBRARY_DIRS -u LIBGL_DRIVERS_PATH \
   XDG_RUNTIME_DIR="$RUNTIME_DIR" WAYLAND_DISPLAY="$SOCKET" \
+  XDG_STATE_HOME="$TMP/host-state" XDG_CACHE_HOME="$TMP/host-cache" \
   MISTY_BRIDGE_PORT="$PORT" MISTY_BRIDGE_TOKEN="$TOKEN" \
   WEBKIT_DISABLE_DMABUF_RENDERER=1 \
   "$HOST_BIN" >"$TMP/host.log" 2>&1 &
@@ -176,6 +178,7 @@ ANIM_START_MS="$(date +%s%3N)"
 env -u GTK_IM_MODULE -u QT_IM_MODULE -u XMODIFIERS \
   -u LD_LIBRARY_PATH -u __EGL_VENDOR_LIBRARY_DIRS -u LIBGL_DRIVERS_PATH \
   XDG_RUNTIME_DIR="$RUNTIME_DIR" WAYLAND_DISPLAY="$SOCKET" \
+  XDG_STATE_HOME="$TMP/host-state" XDG_CACHE_HOME="$TMP/host-cache" \
   MISTY_BRIDGE_PORT="$PORT" MISTY_BRIDGE_TOKEN="$TOKEN" \
   WEBKIT_DISABLE_DMABUF_RENDERER=1 \
   "$HOST_BIN" \

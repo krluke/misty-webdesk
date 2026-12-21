@@ -252,7 +252,6 @@ surfaces if a narrower capability set is required.
    and auto exclusive zones; confirm on real Misty DRM.
 3. Multi-page per surface vs one WebView per page; the initial implementation
    assumes one page/WebView per surface and a SPA query switch inside a surface.
-4. CSP delivery strategy for production pages: Phase 3 implements an injected
-   meta tag in `<head>` at document start (see `security.md`); a future
-   host-owned local scheme/proxy with real response headers remains an
-   optional hardening step.
+4. CSP delivery strategy for production pages: resolved — Phase 5 uses
+   WebKitGTK's `default-content-security-policy` property, which applies like an
+   HTTP header to all loaded content including navigation (see `security.md`).

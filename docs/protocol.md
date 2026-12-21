@@ -273,8 +273,9 @@ Limits (implemented in host unless marked Core):
   or invalid message shapes are dropped/logged without crashing the host.
 - Host must validate params before forwarding. Bridge 400/403/429 responses are
   mapped to the codes above; the page never sees raw bridge bodies.
-- Pages receive a production CSP meta policy at document start
-  (`connect-src 'none'`); see `security.md`.
+- Pages receive the production CSP through WebKitGTK's header-like
+  `default-content-security-policy` (`connect-src 'none'`, `frame-ancestors
+  'none'`); see `security.md`.
 
 ## 6. Misty bridge mapping
 

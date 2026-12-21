@@ -117,7 +117,22 @@ is listed in `docs/device-verification.md`.
   unknown id, `invalid-params` for missing id, and a `state.reset` push when a
   provider refreshes.
 
-## 9. Release checks
+## 9. Engine isolation & rich content (Phase 5)
+
+- [x] **PASS (automated)** — production CSP is delivered via
+  `WebKitWebView:default-content-security-policy` (header-like, applies to all
+  content/navigation including `frame-ancestors 'none'`); probe `fetch` is
+  refused and never reaches the test server; reference UI has no CSP errors.
+- [x] **PASS (automated)** — host creates/uses dedicated WebKit profile data and
+  cache directories (isolated `XDG_STATE_HOME`/`XDG_CACHE_HOME` in E2E), with
+  ephemeral fallback path covered by code.
+- [x] **PASS (automated)** — Canvas 2D and WebGL2 context creation + pixel
+  readback (`0,255,0,255`) work inside the isolated probe surface under the
+  production CSP; no p5.js/Three.js dependency added.
+- [x] **PASS (automated)** — E2E/perf bridge ports avoid WebKit restricted ports
+  (e.g. 4045/4190) that caused random load failures.
+
+## 10. Release checks
 
 - [x] `host` unit tests (8), SDK/layout tests (4), manifest check, Core template
   check, and full nested E2E/security script pass.

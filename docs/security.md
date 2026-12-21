@@ -96,27 +96,29 @@ Development mode:
 
 Content Security Policy:
 
-- Current production policy (implemented in Phase 3 by the injected start
-  script, inserted into `<head>` as a meta policy before page scripts run):
+- Current production policy is delivered through WebKitGTK's
+  `WebKitWebView:default-content-security-policy` construct property (Phase 5),
+  which WebKit applies as if it were an HTTP header to all loaded content,
+  including subsequent navigation/`load_*` calls, while user scripts and
+  `evaluate_javascript` bypass CSP by design:
   `default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline';
   img-src 'self' data:; font-src 'self'; connect-src 'none'; media-src 'self';
   object-src 'none'; frame-src 'none'; worker-src 'none'; base-uri 'none';
-  form-action 'none'`.
-  `frame-ancestors` and `report-uri` are not supported in meta policies; those
-  remain candidates for a future host-controlled header layer.
+  form-action 'none'; frame-ancestors 'none'`.
+- Earlier Phase 3 injected a `<meta>` CSP via bootstrap; Phase 5 replaced it
+  with the header-equivalent property and removed the DOM injection.
+  `report-uri` remains a future possibility if reporting is needed.
 - `connect-src 'none'` is intentional: Web UI communication goes through the
   injected bootstrap/message handler, not `fetch`/`EventSource`/WebSocket.
   The nested E2E probe verifies that `fetch` is refused and never reaches the
   origin. Dev mode (browser mock preview) does not use the host bootstrap and
   is not subject to this production policy.
-- WebKitGTK 6.0 does not let the host attach arbitrary response headers to
-  Misty's `/ui/*` static responses. The meta CSP is best-effort header-less
-  hardening; the tokenless `/api` boundary, origin checks, navigation blocking,
-  capability allowlist, and injected-bootstrap-only RPC remain mandatory. Do not
-  treat CSP as a substitute for those checks.
-- Pages should keep scripts external (the reference UI does). A future
-  host-owned local scheme/response layer can move the policy to real HTTP
-  headers and also enforce it on permitted same-origin navigations.
+- The tokenless `/api` boundary, origin checks, navigation blocking, capability
+  allowlist, and injected-bootstrap-only RPC remain mandatory. Do not treat CSP
+  as a substitute for those checks.
+- Pages should keep scripts external (the reference UI does). Self-hosted
+  Canvas/WebGL rich content is verified feasible on a dedicated low-capability
+  surface; see `docs/rich-content.md`.
 
 ## 4. Host RPC capability enforcement
 
@@ -171,8 +173,10 @@ Content Security Policy:
   developer flag, never the default in a logged-in session.
 - Give the engine a dedicated profile/data/cache directory under the user's state
   or cache directories. Do not share a browser profile with Firefox/Chromium.
-  (Current prototype still uses WebKitGTK's default data manager; a dedicated
-  data directory remains a follow-up.)
+  Implemented in Phase 5: the host creates a `WebKitNetworkSession` with
+  `$XDG_STATE_HOME/misty-webdesk/webkit-data` and
+  `$XDG_CACHE_HOME/misty-webdesk/webkit-cache` (falling back to an ephemeral
+  session with a diagnostic if directories cannot be created).
 - Deny downloads, new windows, permission prompts, and navigation away from the
   allowed origin by default. Downloads are cancelled via the default
   `NetworkSession::download_started` handler. Log blocked actions with the
