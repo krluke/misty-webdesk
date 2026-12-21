@@ -91,7 +91,19 @@ interface InitialSnapshot {
   motion: MotionTokens;
   template: TemplateStateEnvelope;
   apps: AppInfo[];
+  providers?: Record<string, ProviderEntry>; // omitted without "providers" capability
   host: HostInfo;
+}
+
+interface ProviderEntry {
+  id: string;
+  kind: "file" | "command";
+  format: "json" | "text";
+  intervalMs: number;
+  status: "pending" | "ok" | "error";
+  value: unknown;       // null until ok (or after an error)
+  error: string | null; // stable message, never raw stderr
+  updatedAtMs: number | null;
 }
 
 interface WorkspaceState {
@@ -205,7 +217,7 @@ new state snapshot. The HTTP acknowledgement means "queued for the active
 Template", not "state already updated"; UI code waits for `template.state` with a
 new revision (or a typed SDK helper does this).
 
-### 4.5 Stats, theme, motion, and surfaces
+### 4.5 Stats, theme, providers, and surfaces
 
 | Method | Capability | Params | Result |
 |---|---|---|---|
@@ -213,6 +225,8 @@ new revision (or a typed SDK helper does this).
 | `stats.unsubscribe` | `stats` | `{}` | `{ ok: true }` |
 | `theme.set` | `theme` | `{ patch: object }` | `{ ok: true }` |
 | `theme.setFor` | `theme` | `{ output: string; patch: object }` | `{ ok: true }` |
+| `providers.list` | `providers` | none | `ProviderEntry[]` |
+| `providers.get` | `providers` | `{ id: string }` | `ProviderEntry` or `not-found` |
 | `surface.show` | `host.surface` | `{ id: string }` | `{ ok: true }` |
 | `surface.hide` | `host.surface` | `{ id: string }` | `{ ok: true }` |
 
@@ -225,6 +239,11 @@ new revision (or a typed SDK helper does this).
 - `surface.show` / `surface.hide` only control host-owned surfaces. Hidden
   surfaces do not hold keyboard focus. Showing an `exclusive` overlay requests
   keyboard focus; hiding it must release focus back to the active window.
+- Providers are declared in the manifest (`manifest.md` §3.3). The host polls
+  them on independent threads and pushes a `state.reset` snapshot on changes.
+  Only surfaces with the `providers` capability receive `snapshot.providers`
+  and may call `providers.*`. There is no provider mutation or arbitrary command
+  method; command argv/path/interval are fixed by trusted manifest config.
 
 ## 5. Errors and limits
 
@@ -272,6 +291,7 @@ Limits (implemented in host unless marked Core):
 | template state | `GET /api/template/state`, SSE `template-state` | planned stable core additions |
 | template commands | `POST /api/template/event` | planned stable core additions |
 | stats | `GET /api/stats/{cpu,memory,battery,network}` | host polls lazily |
+| providers | manifest `providers` (`file` / `command`) | host-owned read-only data, capability `providers` |
 
 The host reads the bridge token from `$MISTY_BRIDGE_TOKEN` or
 `$XDG_RUNTIME_DIR/misty-bridge-token` (mode 0600), and uses `$MISTY_BRIDGE_PORT`

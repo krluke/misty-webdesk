@@ -134,6 +134,16 @@ Content Security Policy:
   - filesystem read/write or environment inspection
 - `apps.launch` accepts only `.desktop` IDs resolved by Misty's existing
   `/api/launch` path. Raw commands are a developer-only feature, if ever added.
+- **User-defined providers** (`providers` array in the manifest) are trusted
+  user configuration, like `config.js`. A `command` provider runs its fixed argv
+  directly without a shell, with a manifest-bounded timeout and 64 KiB stdout
+  cap; stderr is discarded. A `file` provider reads a manifest-declared absolute
+  path up to 64 KiB per poll. Pages cannot choose commands, argv, paths, or
+  intervals: only surfaces with the `providers` capability receive
+  `snapshot.providers` and may call `providers.list`/`providers.get`. Provider
+  errors expose only a stable message (never raw stderr), and results are
+  read-only. Native D-Bus providers remain future work; users may run a helper
+  such as `busctl`/`gdbus` through a command provider if they accept that trust.
 - `template.command` forwards a bounded `{ name, payload }` to the active Template
   via the stable Template event API. The Template must validate its own command
   payloads; host validation is not a substitute for Template policy checks.
@@ -179,9 +189,12 @@ Content Security Policy:
 - Templates are user-owned files in Misty's template search roots. Misty already
   enforces owner and writability checks for `config.js` and imports. The host
   must not bypass `/ui/` traversal protections or read arbitrary files from the
-  manifest.
-- Template manifests declare surface capabilities. Installing a Template grants
-  those capabilities to its Web UI; the user should treat a Template as
+  manifest. Exception: an explicitly declared `file` provider path is read by
+  the trusted host as configured by the user; do not install untrusted
+  Templates.
+- Template manifests declare surface capabilities and optional providers.
+  Installing a Template grants those capabilities to its Web UI and authorizes
+  any declared provider commands/paths; the user should treat a Template as
   equivalent to installing a desktop configuration. Documentation must state
   this clearly.
 - If a manifest is invalid, the host fails closed: no surfaces are created and

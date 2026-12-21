@@ -1,4 +1,4 @@
-# webdesk-host (Phase 3)
+# webdesk-host (Phase 4)
 
 Rust host for Misty WebDesk using WebKitGTK 6.0 + GTK4 + `gtk4-layer-shell`.
 
@@ -19,6 +19,9 @@ The host is a normal Wayland client process owned by the user:
   `moveToWorkspace`, `workspace.*`, `apps.*`, `template.command`,
   `template.state`, `theme.*`, `surface.show/hide`) and replies asynchronously
   to page Promises
+- collects optional manifest `providers` (`file` or shell-free `command`, text or
+  JSON, bounded interval/timeout/64 KiB output) on host threads and exposes
+  read-only results only to surfaces with the `providers` capability
 - enforces a host method allowlist, the 64 KiB page-message cap, and a per-surface
   30-token / 30-per-second rate limit
 - blocks external navigation (URL-parsed same-origin/path check including
@@ -88,9 +91,9 @@ scripts/perf-host.sh
 scripts/device-verify-webdesk.sh
 ```
 
-See `docs/phase3-report.md`, `docs/security-checklist.md`, and
-`docs/device-verification.md` for measured results and the remaining device
-checklist.
+See `docs/phase3-report.md`, `docs/phase4-report.md`,
+`docs/security-checklist.md`, and `docs/device-verification.md` for measured
+results, provider behavior, and the remaining device checklist.
 
 ## Current limitations
 

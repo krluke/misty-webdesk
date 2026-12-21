@@ -112,6 +112,17 @@ export function createWebdesk(bootstrap = globalThis.__webdesk) {
         return invoke("theme.setFor", { output: String(output), patch: patch || {} });
       },
     },
+    providers: {
+      list() {
+        return invoke("providers.list", {});
+      },
+      get(id) {
+        return invoke("providers.get", { id: String(id) });
+      },
+      snapshot() {
+        return (snapshot && snapshot.providers) || {};
+      },
+    },
     host: {
       info() {
         return invoke("host.info", {});
@@ -201,6 +212,18 @@ export function createMockWebdesk(options = {}) {
       cpu: { usage: 0.12 },
       memory: { totalKb: 16000000, availKb: 9000000 },
     },
+    providers: {
+      loadavg: {
+        id: "loadavg",
+        kind: "file",
+        format: "text",
+        intervalMs: 5000,
+        status: "ok",
+        value: "0.12 0.20 0.15 1/234 5678",
+        error: null,
+        updatedAtMs: 1700000000000,
+      },
+    },
     host: {
       version: "mock",
       surfaceId: surface,
@@ -264,6 +287,12 @@ export function createMockWebdesk(options = {}) {
       if (method === "surface.list") return [];
       if (method === "stats.subscribe" || method === "stats.unsubscribe") return { ok: true };
       if (method === "stats.get") return snapshot.stats;
+      if (method === "providers.list") return Object.values(snapshot.providers || {});
+      if (method === "providers.get") {
+        const entry = (snapshot.providers || {})[String(params && params.id)];
+        if (!entry) throw { code: "not-found", message: "unknown provider" };
+        return entry;
+      }
       return { ok: true };
     },
     windows: {
@@ -359,6 +388,19 @@ export function createMockWebdesk(options = {}) {
       },
       async setFor() {
         return { ok: true };
+      },
+    },
+    providers: {
+      async list() {
+        return Object.values(snapshot.providers || {});
+      },
+      async get(id) {
+        const entry = (snapshot.providers || {})[String(id)];
+        if (!entry) throw { code: "not-found", message: "unknown provider" };
+        return entry;
+      },
+      snapshot() {
+        return snapshot.providers || {};
       },
     },
     host: {

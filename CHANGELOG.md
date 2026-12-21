@@ -4,6 +4,13 @@
 
 ### Added
 
+- **User-defined providers (Phase 4)**: manifest `providers` supports `file`
+  (absolute path, bounded read) and shell-free `command` (argv list, timeout,
+  64 KiB stdout cap) sources with `text`/`json` formats and periodic polling.
+  New `providers` capability gates both `snapshot.providers` and
+  `providers.list`/`providers.get`; results are read-only and errors expose
+  only a stable message. SDK adds `providers.list/get/snapshot`, mock provider
+  data, and the reference panel/overlay display the `loadavg` provider.
 - Rust `webdesk-host` using WebKitGTK 6.0 + GTK4 + `gtk4-layer-shell`, serving
   the active Template manifest as layer-shell surfaces.
 - Reference `webdesk` Template with declarative layout policy, panel, overview,

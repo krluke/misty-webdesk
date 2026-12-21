@@ -84,8 +84,56 @@ output, with its own WebView. A single SPA may serve multiple surfaces using the
 |---|---|---|---|
 | `version` | integer | yes | Must be `1`. Unknown future versions are rejected. |
 | `surfaces` | array | yes | Non-empty list of surface definitions. `id` values must be unique. |
+| `providers` | array | no (`[]`) | Optional user-defined read-only data providers. `id` values must be unique. |
 
 Unknown top-level fields are ignored for forward compatibility.
+
+### 3.3 User-defined providers (`providers`)
+
+Providers let a user declare read-only host-collected data for Web UI widgets
+without adding binaries to the Template. They are trusted user configuration,
+like `config.js`: installing a Template that declares a command provider grants
+the host permission to run that argv as the logged-in user. Pages can only read
+normalized results through the `providers` capability; they cannot choose
+commands, arguments, paths, or intervals.
+
+| Field | Type | Default | Contract |
+|---|---|---|---|
+| `id` | string | — | Required. Matches `[a-z0-9][a-z0-9_-]*`, max 32 bytes. Unique among providers. Available as `snapshot.providers[id]`. |
+| `kind` | enum | — | Required: `"file"` or `"command"`. |
+| `format` | enum | `"text"` | `"text"` (UTF-8 string) or `"json"` (parsed JSON value). |
+| `intervalMs` | integer | `5000` | Poll interval, `1000..3600000` ms. |
+| `timeoutMs` | integer | `2000` | Command timeout, `100..30000` ms (command providers). |
+| `path` | string | — | Required for `kind: "file"`: absolute path, max 4096 bytes, no control characters/NUL. Read up to 64 KiB per poll. |
+| `command` | array of string | — | Required for `kind: "command"`: non-empty argv (`1..32` items, each max 2048 bytes, total max 8192 bytes, no control characters/NUL). Executed directly without a shell; stdout only; stderr discarded; max 64 KiB captured. |
+
+Provider result shape pushed in snapshots to surfaces with the `providers`
+capability:
+
+```json
+{
+  "providers": {
+    "loadavg": {
+      "id": "loadavg",
+      "kind": "file",
+      "format": "text",
+      "intervalMs": 5000,
+      "status": "ok",
+      "value": "0.12 0.20 0.15 1/234 5678",
+      "error": null,
+      "updatedAtMs": 1700000000000
+    }
+  }
+}
+```
+
+`status` is `"pending"` (initial), `"ok"`, or `"error"` (with an error message,
+never raw stderr or command output). Provider polling runs on independent host
+threads; errors are isolated per provider and logged only when the state
+changes. Surfaces without the `providers` capability do not receive the
+`providers` field in snapshots. Native D-Bus providers are intentionally not
+built in yet; a command provider may invoke a user-chosen helper such as
+`busctl`/`gdbus` and emit JSON/text.
 
 ### 3.2 Surface fields
 
@@ -133,6 +181,7 @@ Capabilities map to prefixes of host methods in `protocol.md`:
 | `apps` | `apps.*` |
 | `stats` | `stats.*` |
 | `theme` | `theme.*` |
+| `providers` | `providers.list`, `providers.get`, plus `snapshot.providers` |
 | `host.surface` | `surface.show` |
 | `host.diagnostics` | `host.*` read-only diagnostics (if added) |
 

@@ -101,7 +101,23 @@ is listed in `docs/device-verification.md`.
 - [ ] **PENDING (device)** — default DMA-BUF renderer, real fcitx5 input,
   multi-output/fractional scale, and interactive denial checks.
 
-## 8. Release checks
+## 8. User-defined providers (Phase 4)
+
+- [x] **PASS (automated/unit)** — manifest validation rejects duplicate/bad
+  provider ids, relative file paths, missing/oversized argv, control characters,
+  out-of-range intervals/timeouts, and cross-kind fields; unknown provider keys
+  fail closed.
+- [x] **PASS (automated)** — command providers execute argv directly without a
+  shell, discard stderr, enforce timeout and 64 KiB output cap, and only expose
+  stable error messages; file providers read bounded data.
+- [x] **PASS (automated)** — probe surface without `providers` capability has no
+  `snapshot.providers` field and gets `forbidden` for `providers.list`.
+- [x] **PASS (automated)** — provider-capable surface receives `providers.list`/
+  `providers.get` results for file and command providers, `not-found` for an
+  unknown id, `invalid-params` for missing id, and a `state.reset` push when a
+  provider refreshes.
+
+## 9. Release checks
 
 - [x] `host` unit tests (8), SDK/layout tests (4), manifest check, Core template
   check, and full nested E2E/security script pass.

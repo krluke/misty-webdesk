@@ -8,6 +8,7 @@ pub const KNOWN_CAPABILITIES: &[&str] = &[
     "apps",
     "stats",
     "theme",
+    "providers",
     "host.surface",
     "host.diagnostics",
 ];
@@ -158,10 +159,73 @@ impl SurfaceSpec {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ProviderKind {
+    File,
+    Command,
+}
+
+impl ProviderKind {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            ProviderKind::File => "file",
+            ProviderKind::Command => "command",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ProviderFormat {
+    Json,
+    Text,
+}
+
+impl ProviderFormat {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            ProviderFormat::Json => "json",
+            ProviderFormat::Text => "text",
+        }
+    }
+}
+
+fn default_provider_format() -> ProviderFormat {
+    ProviderFormat::Text
+}
+
+fn default_provider_interval() -> u64 {
+    5_000
+}
+
+fn default_provider_timeout() -> u64 {
+    2_000
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ProviderSpec {
+    pub id: String,
+    pub kind: ProviderKind,
+    #[serde(default = "default_provider_format")]
+    pub format: ProviderFormat,
+    #[serde(default = "default_provider_interval")]
+    pub interval_ms: u64,
+    #[serde(default = "default_provider_timeout")]
+    pub timeout_ms: u64,
+    #[serde(default)]
+    pub path: Option<String>,
+    #[serde(default)]
+    pub command: Option<Vec<String>>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Manifest {
     pub version: u32,
     pub surfaces: Vec<SurfaceSpec>,
+    #[serde(default)]
+    pub providers: Vec<ProviderSpec>,
 }
 
 impl Manifest {
@@ -263,6 +327,83 @@ impl Manifest {
                     "surface {:?}: onShow must be \"focus\" or \"passive\"",
                     surface.id
                 ));
+            }
+        }
+        let mut provider_ids = HashSet::new();
+        for provider in &self.providers {
+            if !valid_id(&provider.id) {
+                errors.push(format!(
+                    "provider id {:?} must match [a-z0-9][a-z0-9_-]* and be <= 32 bytes",
+                    provider.id
+                ));
+            }
+            if !provider_ids.insert(provider.id.clone()) {
+                errors.push(format!("duplicate provider id {:?}", provider.id));
+            }
+            if !(1_000..=3_600_000).contains(&provider.interval_ms) {
+                errors.push(format!(
+                    "provider {:?}: intervalMs must be between 1000 and 3600000",
+                    provider.id
+                ));
+            }
+            if !(100..=30_000).contains(&provider.timeout_ms) {
+                errors.push(format!(
+                    "provider {:?}: timeoutMs must be between 100 and 30000",
+                    provider.id
+                ));
+            }
+            match provider.kind {
+                ProviderKind::File => {
+                    match provider.path.as_deref() {
+                        Some(path)
+                            if path.starts_with('/')
+                                && path.len() <= 4096
+                                && !path.contains('\0')
+                                && !path.chars().any(|c| c.is_control()) => {}
+                        Some(_) => errors.push(format!(
+                            "provider {:?}: file path must be an absolute path <= 4096 bytes without control characters",
+                            provider.id
+                        )),
+                        None => errors.push(format!(
+                            "provider {:?}: file providers require path",
+                            provider.id
+                        )),
+                    }
+                    if provider.command.is_some() {
+                        errors.push(format!(
+                            "provider {:?}: command is only valid for command providers",
+                            provider.id
+                        ));
+                    }
+                }
+                ProviderKind::Command => {
+                    match provider.command.as_deref() {
+                        Some(argv)
+                            if !argv.is_empty()
+                                && argv.len() <= 32
+                                && !argv[0].is_empty()
+                                && argv.iter().all(|arg| {
+                                    arg.len() <= 2048
+                                        && !arg.contains('\0')
+                                        && !arg.chars().any(|c| c.is_control())
+                                })
+                                && argv.iter().map(|arg| arg.len() + 1).sum::<usize>() <= 8192 => {}
+                        Some(_) => errors.push(format!(
+                            "provider {:?}: command must be 1..=32 argv items, each <= 2048 bytes without control characters, total <= 8192 bytes",
+                            provider.id
+                        )),
+                        None => errors.push(format!(
+                            "provider {:?}: command providers require command argv",
+                            provider.id
+                        )),
+                    }
+                    if provider.path.is_some() {
+                        errors.push(format!(
+                            "provider {:?}: path is only valid for file providers",
+                            provider.id
+                        ));
+                    }
+                }
             }
         }
         if errors.is_empty() {
@@ -420,6 +561,71 @@ mod tests {
         assert!(panel.allows_method("template.command"));
         assert!(!panel.allows_method("surface.show"));
         assert!(!panel.allows_method("theme.set"));
+    }
+
+    #[test]
+    fn parses_and_validates_user_providers() {
+        let raw = r#"{
+          "version": 1,
+          "surfaces": [
+            {"id":"panel","page":"index.html","layer":"top","capabilities":["providers"]}
+          ],
+          "providers": [
+            {"id":"loadavg","kind":"file","path":"/proc/loadavg","intervalMs":5000},
+            {"id":"weather","kind":"command","command":["weather","--json"],"format":"json","intervalMs":30000,"timeoutMs":1500}
+          ]
+        }"#;
+        let m = Manifest::parse(raw).expect("valid provider manifest");
+        assert_eq!(m.providers.len(), 2);
+        let load = m
+            .providers
+            .iter()
+            .find(|p| p.id == "loadavg")
+            .expect("loadavg");
+        assert_eq!(load.kind, ProviderKind::File);
+        assert_eq!(load.format, ProviderFormat::Text);
+        assert_eq!(load.interval_ms, 5000);
+        let weather = m
+            .providers
+            .iter()
+            .find(|p| p.id == "weather")
+            .expect("weather");
+        assert_eq!(weather.kind, ProviderKind::Command);
+        assert_eq!(weather.format, ProviderFormat::Json);
+        assert_eq!(weather.timeout_ms, 1500);
+        assert!(m.surface("panel").unwrap().allows_method("providers.list"));
+        assert!(m.surface("panel").unwrap().allows_method("providers.get"));
+    }
+
+    #[test]
+    fn rejects_bad_provider_specs() {
+        let bad = r#"{
+          "version": 1,
+          "surfaces": [
+            {"id":"panel","page":"index.html","layer":"top"}
+          ],
+          "providers": [
+            {"id":"Bad ID","kind":"file","path":"relative.txt","intervalMs":100},
+            {"id":"Bad ID","kind":"file","command":["echo"],"path":"/tmp/x"},
+            {"id":"cmd","kind":"command","command":[]},
+            {"id":"cmd2","kind":"command","command":["ok"],"path":"/tmp/x","timeoutMs":5}
+          ]
+        }"#;
+        let errors = Manifest::parse(bad).expect_err("must reject bad providers");
+        let text = errors.join("\n");
+        assert!(text.contains("provider id"));
+        assert!(text.contains("duplicate provider id"));
+        assert!(text.contains("file path must be an absolute"));
+        assert!(text.contains("intervalMs"));
+        assert!(text.contains("command must be 1..=32 argv items"));
+        assert!(text.contains("only valid for file providers"));
+        assert!(text.contains("timeoutMs"));
+        let unknown = r#"{
+          "version": 1,
+          "surfaces": [{"id":"panel","page":"index.html","layer":"top"}],
+          "providers": [{"id":"p","kind":"command","command":["ok"],"unknownField":true}]
+        }"#;
+        assert!(Manifest::parse(unknown).is_err());
     }
 
     #[test]

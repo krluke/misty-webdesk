@@ -95,6 +95,10 @@ async function main() {
   try {
     const snapshot = await withTimeout(w.ready, 4000, "ready");
     await report("ready", snapshot ? "resolved" : "empty");
+    await report(
+      "probe-providers-field",
+      snapshot && Object.prototype.hasOwnProperty.call(snapshot, "providers") ? "present" : "absent",
+    );
   } catch (err) {
     await report("ready", `error:${err && err.code ? err.code : "unknown"}`);
   }
@@ -114,6 +118,7 @@ async function main() {
   await probeCall("denied-windows", w, "windows.focus", { id: 1 });
   await probeCall("denied-stats", w, "stats.subscribe", { keys: ["cpu"] });
   await probeCall("denied-surface", w, "surface.show", { id: "probe" });
+  await probeCall("denied-providers", w, "providers.list", {});
   await probeCall("denied-unknown", w, "spawn", { cmd: "id" });
   await probeCall("denied-eval", w, "eval", { script: "1+1" });
   await probeCall("denied-raw", w, "/api/windows", {});

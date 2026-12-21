@@ -1,5 +1,22 @@
 {
   "version": 1,
+  "providers": [
+    {
+      "id": "test-file",
+      "kind": "file",
+      "path": "/proc/loadavg",
+      "format": "text",
+      "intervalMs": 1000
+    },
+    {
+      "id": "test-echo",
+      "kind": "command",
+      "command": ["printf", "{\"answer\":42}"],
+      "format": "json",
+      "intervalMs": 1000,
+      "timeoutMs": 1000
+    }
+  ],
   "surfaces": [
     {
       "id": "probe",
@@ -18,6 +35,16 @@
       "height": 36,
       "keyboard": "none",
       "capabilities": ["template"]
+    },
+    {
+      "id": "providers-probe",
+      "page": "providers.html",
+      "layer": "top",
+      "anchor": ["bottom", "right"],
+      "width": 240,
+      "height": 36,
+      "keyboard": "none",
+      "capabilities": ["providers"]
     }
   ]
 }

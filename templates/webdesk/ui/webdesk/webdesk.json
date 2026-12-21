@@ -1,5 +1,14 @@
 {
   "version": 1,
+  "providers": [
+    {
+      "id": "loadavg",
+      "kind": "file",
+      "path": "/proc/loadavg",
+      "format": "text",
+      "intervalMs": 5000
+    }
+  ],
   "surfaces": [
     {
       "id": "background",
@@ -18,7 +27,7 @@
       "height": 40,
       "exclusiveZone": 40,
       "keyboard": "on_demand",
-      "capabilities": ["windows", "workspace", "template", "apps", "stats", "host.surface"]
+      "capabilities": ["windows", "workspace", "template", "apps", "stats", "providers", "host.surface"]
     },
     {
       "id": "overlay",
@@ -29,7 +38,7 @@
       "height": 0,
       "keyboard": "exclusive",
       "visible": false,
-      "capabilities": ["windows", "workspace", "template", "apps", "stats", "host.surface"]
+      "capabilities": ["windows", "workspace", "template", "apps", "stats", "providers", "host.surface"]
     }
   ]
 }

@@ -35,3 +35,14 @@ test("unknown mock invocations return an ok response", async () => {
   assert.deepEqual(await w.invoke("stats.subscribe", { keys: ["cpu"] }), { ok: true });
   assert.equal(w.currentSurface().id, "overlay");
 });
+
+test("providers expose list/get/snapshot through SDK and mock", async () => {
+  const w = createMockWebdesk({ surface: "panel" });
+  await w.ready;
+  const list = await w.providers.list();
+  assert.ok(list.some((entry) => entry.id === "loadavg"));
+  const load = await w.providers.get("loadavg");
+  assert.equal(load.status, "ok");
+  assert.equal(w.providers.snapshot().loadavg.kind, "file");
+  await assert.rejects(() => w.providers.get("missing"));
+});

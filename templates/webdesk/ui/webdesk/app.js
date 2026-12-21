@@ -48,6 +48,13 @@ function memPercent(snapshot) {
   return Math.max(0, Math.min(100, Math.round((1 - m.availKb / m.totalKb) * 100)));
 }
 
+function providerValue(provider) {
+  if (!provider || provider.status !== "ok" || provider.value === null || provider.value === undefined) {
+    return null;
+  }
+  return typeof provider.value === "string" ? provider.value : JSON.stringify(provider.value);
+}
+
 function errorBanner(text) {
   return el("div", { class: "error-banner", text });
 }
@@ -88,12 +95,13 @@ function renderPanel() {
   const activeWindow = el("div", { class: "active-window idle", text: "no active window" });
   const cpu = el("span", { class: "stat", text: "CPU –" });
   const mem = el("span", { class: "stat", text: "MEM –" });
+  const load = el("span", { class: "stat", text: "LOAD –", title: "Provider: loadavg" });
   const clock = el("span", { class: "clock", text: "--:--" });
   const overviewBtn = el("button", { class: "chip-btn overview-btn", text: "Overview", title: "Open overview", "data-testid": "overview" });
   const error = el("div", {});
 
   layoutGroup.append(modeBtn, gapLabel, gapDown, gapUp);
-  const statsGroup = el("div", { class: "group" }, [cpu, mem, clock]);
+  const statsGroup = el("div", { class: "group" }, [cpu, mem, load, clock]);
   const spacer = el("div", { class: "spacer" });
   const panel = el("header", { class: "panel" }, [
     brand,
@@ -187,6 +195,16 @@ function renderPanel() {
     cpu.textContent = cpuPct === null ? "CPU –" : `CPU ${cpuPct}%`;
     const memPct = memPercent(snapshot);
     mem.textContent = memPct === null ? "MEM –" : `MEM ${memPct}%`;
+    const loadText = providerValue(snapshot.providers && snapshot.providers.loadavg);
+    if (loadText === null) {
+      load.textContent = "LOAD –";
+      load.title = "Provider: loadavg";
+    } else {
+      const trimmed = loadText.trim();
+      const first = trimmed.split(/\s+/)[0] || "–";
+      load.textContent = `LOAD ${first}`;
+      load.title = `Provider loadavg: ${trimmed}`;
+    }
 
     const host = snapshot.host || {};
     if (host.bridge && host.bridge !== "connected") {
@@ -237,13 +255,18 @@ function renderOverlay() {
     modeButtons,
   ]);
   layoutCard.append(el("div", { class: "layout-row" }, [gapDown, gapReadout, gapUp]));
+  const providerList = el("div", { class: "window-list" });
+  const providersCard = el("section", { class: "card" }, [
+    el("h2", { text: "Host providers" }),
+    providerList,
+  ]);
   const launcherCard = el("section", { class: "card" }, [
     el("h2", { text: "Launcher / search" }),
     search,
     appList,
     hint,
   ]);
-  const card = el("div", { class: "overlay-card" }, [header, grid, layoutCard, launcherCard, error]);
+  const card = el("div", { class: "overlay-card" }, [header, grid, layoutCard, providersCard, launcherCard, error]);
   root.replaceChildren(el("div", { class: "overlay" }, [card]));
 
   let snapshot = null;
@@ -378,6 +401,26 @@ function renderOverlay() {
       ),
     );
     gapReadout.textContent = `gap ${currentLayout.gap}`;
+    const providers = Object.values(snapshot.providers || {});
+    if (providers.length === 0) {
+      providerList.replaceChildren(el("div", { class: "hint", text: "No providers declared in manifest." }));
+    } else {
+      providerList.replaceChildren(
+        ...providers.map((provider) => {
+          const value =
+            provider.status === "ok"
+              ? providerValue(provider) ?? ""
+              : provider.status === "error"
+                ? provider.error || "error"
+                : "pending…";
+          return el("div", { class: "window-row" }, [
+            el("span", { class: "app", text: provider.id }),
+            el("span", { class: "title", text: String(value), title: String(value) }),
+            el("span", { class: "meta", text: `${provider.kind}/${provider.format}` }),
+          ]);
+        }),
+      );
+    }
     renderApps();
 
     const host = snapshot.host || {};

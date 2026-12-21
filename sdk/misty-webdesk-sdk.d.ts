@@ -41,7 +41,23 @@ export interface Webdesk extends WebdeskBootstrap {
     list(): Promise<unknown>;
   };
   theme: { set(patch: object): Promise<unknown>; setFor(output: string, patch: object): Promise<unknown> };
+  providers: {
+    list(): Promise<ProviderEntry[]>;
+    get(id: string): Promise<ProviderEntry>;
+    snapshot(): Record<string, ProviderEntry>;
+  };
   host: { info(): Promise<unknown> };
+}
+
+export interface ProviderEntry {
+  id: string;
+  kind: "file" | "command";
+  format: "json" | "text";
+  intervalMs: number;
+  status: "pending" | "ok" | "error";
+  value: unknown;
+  error: string | null;
+  updatedAtMs: number | null;
 }
 
 export interface InitialSnapshot {
@@ -61,6 +77,7 @@ export interface InitialSnapshot {
   template: { template: string | null; revision: number; state: unknown };
   apps: unknown[];
   stats: { cpu?: unknown; memory?: unknown };
+  providers?: Record<string, ProviderEntry>;
   host: { version: string; surfaceId: string; bridge: string; engine: string };
 }
 

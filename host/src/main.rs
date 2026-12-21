@@ -4,16 +4,22 @@ mod manifest;
 use bridge::{BridgeClient, BridgeConfig, BridgeError, Mirror};
 use gtk4 as gtk;
 use gtk4_layer_shell::LayerShell;
-use manifest::{derive_ui_base, resolve_page_url, Manifest, SurfaceSpec};
+use manifest::{
+    derive_ui_base, resolve_page_url, Manifest, ProviderFormat, ProviderKind, ProviderSpec,
+    SurfaceSpec,
+};
 use serde_json::{json, Value};
 use std::{
     cell::RefCell,
     collections::HashMap,
     env,
+    fs::File,
+    io::Read,
+    process::{Command, Stdio},
     rc::{Rc, Weak},
-    sync::{mpsc, Mutex},
+    sync::{mpsc, Arc, Mutex},
     thread,
-    time::{Duration, Instant},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 use url::Url;
 use webkit6::{
@@ -24,6 +30,7 @@ use webkit6::{
 const BOOTSTRAP_JS: &str = include_str!("bootstrap.js");
 const MAX_PAGE_MESSAGE: usize = 64 * 1024;
 const MAX_TEMPLATE_PAYLOAD: usize = 256 * 1024;
+const MAX_PROVIDER_BYTES: usize = 64 * 1024;
 const RATE_LIMIT_BURST: u32 = 30;
 const RATE_LIMIT_PER_SEC: f64 = 30.0;
 
@@ -74,9 +81,228 @@ struct CommandReply {
     result: Result<Value, HostError>,
 }
 
+#[derive(Default)]
+struct ProviderStoreInner {
+    providers: serde_json::Map<String, Value>,
+    generation: u64,
+}
+
+#[derive(Clone, Default)]
+struct ProviderStore {
+    inner: Arc<Mutex<ProviderStoreInner>>,
+}
+
+impl ProviderStore {
+    fn new(specs: &[ProviderSpec]) -> Self {
+        let mut providers = serde_json::Map::new();
+        for spec in specs {
+            providers.insert(
+                spec.id.clone(),
+                provider_entry(spec, "pending", Value::Null, None, None),
+            );
+        }
+        Self {
+            inner: Arc::new(Mutex::new(ProviderStoreInner {
+                providers,
+                generation: 0,
+            })),
+        }
+    }
+
+    fn generation(&self) -> u64 {
+        self.inner.lock().map(|inner| inner.generation).unwrap_or(0)
+    }
+
+    fn update(&self, spec: &ProviderSpec, result: Result<Value, String>) -> bool {
+        let (status, value, error) = match result {
+            Ok(value) => ("ok", value, None),
+            Err(message) => ("error", Value::Null, Some(message)),
+        };
+        let entry = provider_entry(spec, status, value, error, Some(now_unix_ms()));
+        if let Ok(mut inner) = self.inner.lock() {
+            if inner.providers.get(&spec.id) != Some(&entry) {
+                inner.providers.insert(spec.id.clone(), entry);
+                inner.generation = inner.generation.wrapping_add(1);
+                return true;
+            }
+        }
+        false
+    }
+
+    fn snapshot(&self) -> Value {
+        self.inner
+            .lock()
+            .map(|inner| Value::Object(inner.providers.clone()))
+            .unwrap_or_else(|_| json!({}))
+    }
+
+    fn list(&self) -> Vec<Value> {
+        self.inner
+            .lock()
+            .map(|inner| inner.providers.values().cloned().collect())
+            .unwrap_or_default()
+    }
+
+    fn get(&self, id: &str) -> Option<Value> {
+        self.inner
+            .lock()
+            .ok()
+            .and_then(|inner| inner.providers.get(id).cloned())
+    }
+}
+
+fn now_unix_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_millis() as u64
+}
+
+fn provider_entry(
+    spec: &ProviderSpec,
+    status: &str,
+    value: Value,
+    error: Option<String>,
+    updated_at_ms: Option<u64>,
+) -> Value {
+    json!({
+        "id": spec.id,
+        "kind": spec.kind.as_str(),
+        "format": spec.format.as_str(),
+        "intervalMs": spec.interval_ms,
+        "status": status,
+        "value": value,
+        "error": error,
+        "updatedAtMs": updated_at_ms,
+    })
+}
+
+fn parse_provider_output(format: ProviderFormat, bytes: &[u8]) -> Result<Value, String> {
+    let text = String::from_utf8(bytes.to_vec())
+        .map_err(|_| "provider output is not valid UTF-8".to_string())?;
+    match format {
+        ProviderFormat::Json => serde_json::from_str(text.trim())
+            .map_err(|err| format!("provider output is not valid JSON: {err}")),
+        ProviderFormat::Text => Ok(Value::String(
+            text.trim_end_matches(['\r', '\n']).to_string(),
+        )),
+    }
+}
+
+fn read_provider_limited<R: Read>(reader: R) -> Result<Vec<u8>, String> {
+    let mut buf = Vec::new();
+    reader
+        .take((MAX_PROVIDER_BYTES + 1) as u64)
+        .read_to_end(&mut buf)
+        .map_err(|err| format!("read provider data: {err}"))?;
+    if buf.len() > MAX_PROVIDER_BYTES {
+        return Err(format!(
+            "provider output exceeds {MAX_PROVIDER_BYTES} bytes"
+        ));
+    }
+    Ok(buf)
+}
+
+fn execute_provider(spec: &ProviderSpec) -> Result<Value, String> {
+    match spec.kind {
+        ProviderKind::File => {
+            let path = spec
+                .path
+                .as_deref()
+                .ok_or_else(|| "file provider is missing path".to_string())?;
+            let file = File::open(path).map_err(|err| format!("open provider file: {err}"))?;
+            let bytes = read_provider_limited(file)?;
+            parse_provider_output(spec.format, &bytes)
+        }
+        ProviderKind::Command => {
+            let argv = spec
+                .command
+                .as_deref()
+                .filter(|argv| !argv.is_empty())
+                .ok_or_else(|| "command provider is missing command argv".to_string())?;
+            let mut child = Command::new(&argv[0])
+                .args(&argv[1..])
+                .stdin(Stdio::null())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::null())
+                .spawn()
+                .map_err(|err| format!("spawn provider command {:?}: {err}", argv[0]))?;
+            let stdout = child
+                .stdout
+                .take()
+                .ok_or_else(|| "provider command stdout unavailable".to_string())?;
+            let reader = thread::spawn(move || read_provider_limited(stdout));
+            let deadline = Instant::now() + Duration::from_millis(spec.timeout_ms);
+            let status = loop {
+                match child.try_wait() {
+                    Ok(Some(status)) => break Some(status),
+                    Ok(None) => {
+                        if Instant::now() >= deadline {
+                            let _ = child.kill();
+                            let _ = child.wait();
+                            break None;
+                        }
+                        thread::sleep(Duration::from_millis(10));
+                    }
+                    Err(err) => {
+                        let _ = child.kill();
+                        let _ = child.wait();
+                        let _ = reader.join();
+                        return Err(format!("wait for provider command: {err}"));
+                    }
+                }
+            };
+            let bytes = reader
+                .join()
+                .map_err(|_| "provider stdout reader panicked".to_string())??;
+            match status {
+                Some(status) if status.success() => parse_provider_output(spec.format, &bytes),
+                Some(status) => {
+                    let detail = status
+                        .code()
+                        .map(|code| format!("status {code}"))
+                        .unwrap_or_else(|| "signal".to_string());
+                    Err(format!("provider command exited with {detail}"))
+                }
+                None => Err(format!(
+                    "provider command timed out after {} ms",
+                    spec.timeout_ms
+                )),
+            }
+        }
+    }
+}
+
+fn spawn_provider_threads(specs: Vec<ProviderSpec>, store: ProviderStore) {
+    for spec in specs {
+        let store = store.clone();
+        thread::spawn(move || loop {
+            let result = execute_provider(&spec);
+            let changed = store.update(&spec, result.clone());
+            if changed {
+                if let Err(err) = result {
+                    eprintln!("webdesk-host: provider {:?} error: {err}", spec.id);
+                }
+            }
+            thread::sleep(Duration::from_millis(spec.interval_ms));
+        });
+    }
+}
+
+fn snapshot_for(shared: &Shared, surface_id: &str, include_providers: bool) -> Value {
+    let mut snapshot = shared.mirror.snapshot(surface_id);
+    if include_providers {
+        if let Value::Object(map) = &mut snapshot {
+            map.insert("providers".into(), shared.providers.snapshot());
+        }
+    }
+    snapshot
+}
+
 struct Shared {
     mirror: Mirror,
     manifest: Manifest,
+    providers: ProviderStore,
     ui_base: String,
     cmd_tx: mpsc::Sender<CommandJob>,
     reply_rx: Mutex<mpsc::Receiver<CommandReply>>,
@@ -126,6 +352,7 @@ struct AppState {
     rate_limits: HashMap<String, RateLimit>,
     next_view_id: u64,
     last_generation: u64,
+    last_provider_generation: u64,
     pending_replies: Vec<(u64, Value, Result<Value, HostError>)>,
 }
 
@@ -224,7 +451,7 @@ fn send_init(rc: &Rc<RefCell<AppState>>, view_id: u64) {
     let (spec, snapshot) = {
         let st = rc.borrow();
         let spec = st.shared.manifest.surfaces[surface_idx].clone();
-        let snapshot = st.shared.mirror.snapshot(&spec.id);
+        let snapshot = snapshot_for(&st.shared, &spec.id, spec.has_capability("providers"));
         (spec, snapshot)
     };
     let scale = window.scale_factor().max(1) as f64;
@@ -256,20 +483,30 @@ fn send_init(rc: &Rc<RefCell<AppState>>, view_id: u64) {
 
 fn broadcast_state(rc: &Rc<RefCell<AppState>>) {
     let generation = rc.borrow().shared.mirror.generation();
-    let targets: Vec<(String, WebView)> = {
+    let provider_generation = rc.borrow().shared.providers.generation();
+    let targets: Vec<(String, bool, WebView)> = {
         let mut st = rc.borrow_mut();
-        if generation == st.last_generation {
+        if generation == st.last_generation && provider_generation == st.last_provider_generation {
             return;
         }
         st.last_generation = generation;
+        st.last_provider_generation = provider_generation;
+        let shared = st.shared.clone();
         st.views
             .iter()
             .filter(|v| v.initialized)
-            .map(|v| (v.surface_id.clone(), v.webview.clone()))
+            .map(|v| {
+                let include_providers = shared.manifest.surfaces[v.surface_idx]
+                    .has_capability("providers");
+                (v.surface_id.clone(), include_providers, v.webview.clone())
+            })
             .collect()
     };
-    for (surface_id, webview) in targets {
-        let snapshot = rc.borrow().shared.mirror.snapshot(&surface_id);
+    for (surface_id, include_providers, webview) in targets {
+        let snapshot = {
+            let st = rc.borrow();
+            snapshot_for(&st.shared, &surface_id, include_providers)
+        };
         let script = format!(
             "window.__webdeskDispatch(\"state.reset\", {});",
             serde_json::to_string(&snapshot).unwrap_or_else(|_| "{}".into())
@@ -375,6 +612,8 @@ fn is_known_method(method: &str) -> bool {
             | "template.state"
             | "theme.set"
             | "theme.setFor"
+            | "providers.list"
+            | "providers.get"
     )
 }
 
@@ -859,12 +1098,44 @@ fn handle_page_message(
 
     match method.as_str() {
         "state.snapshot" => {
-            let snapshot = rc.borrow().shared.mirror.snapshot(&spec.id);
+            let include_providers = spec.has_capability("providers");
+            let snapshot = {
+                let st = rc.borrow();
+                snapshot_for(&st.shared, &spec.id, include_providers)
+            };
             queue_reply(rc, view_id, request_id, Ok(snapshot));
         }
         "host.info" => {
             let info = rc.borrow().shared.mirror.host_info(&spec.id);
             queue_reply(rc, view_id, request_id, Ok(info));
+        }
+        "providers.list" => {
+            let providers = rc.borrow().shared.providers.list();
+            queue_reply(rc, view_id, request_id, Ok(Value::Array(providers)));
+        }
+        "providers.get" => {
+            let Some(id) = params.get("id").and_then(Value::as_str) else {
+                queue_reply(
+                    rc,
+                    view_id,
+                    request_id,
+                    Err(HostError::new("invalid-params", "providers.get requires {id}")),
+                );
+                return;
+            };
+            let provider = rc.borrow().shared.providers.get(id);
+            match provider {
+                Some(value) => queue_reply(rc, view_id, request_id, Ok(value)),
+                None => queue_reply(
+                    rc,
+                    view_id,
+                    request_id,
+                    Err(HostError::new(
+                        "not-found",
+                        format!("unknown provider {id:?}"),
+                    )),
+                ),
+            }
         }
         "surface.list" => {
             let list = surface_list_json(&rc.borrow());
@@ -1085,13 +1356,20 @@ fn check_manifest_source(source: &str) -> Result<(), String> {
     };
     let manifest = Manifest::parse(&text).map_err(|errors| errors.join("; "))?;
     println!(
-        "OK: manifest version {} with {} surface(s): {}",
+        "OK: manifest version {} with {} surface(s) and {} provider(s): surfaces=[{}] providers=[{}]",
         manifest.version,
         manifest.surfaces.len(),
+        manifest.providers.len(),
         manifest
             .surfaces
             .iter()
             .map(|s| s.id.as_str())
+            .collect::<Vec<_>>()
+            .join(", "),
+        manifest
+            .providers
+            .iter()
+            .map(|p| p.id.as_str())
             .collect::<Vec<_>>()
             .join(", ")
     );
@@ -1215,6 +1493,8 @@ fn main() {
 
     let mirror = Mirror::new();
     mirror.refresh_full(&client);
+    let providers = ProviderStore::new(&manifest.providers);
+    spawn_provider_threads(manifest.providers.clone(), providers.clone());
 
     // Background SSE listener: any event refreshes the relevant snapshot.
     {
@@ -1269,6 +1549,7 @@ fn main() {
     let shared = Rc::new(Shared {
         mirror,
         manifest,
+        providers,
         ui_base,
         cmd_tx,
         reply_rx: Mutex::new(reply_rx),
@@ -1310,6 +1591,7 @@ fn main() {
                 rate_limits: HashMap::new(),
                 next_view_id: 1,
                 last_generation: shared.mirror.generation(),
+                last_provider_generation: shared.providers.generation(),
                 pending_replies: Vec::new(),
             }));
             for idx in 0..shared.manifest.surfaces.len() {
@@ -1338,7 +1620,11 @@ fn main() {
 
 #[cfg(test)]
 mod tests {
-    use super::{is_known_method, navigation_allowed, RateLimit};
+    use super::{
+        execute_provider, is_known_method, navigation_allowed, parse_provider_output,
+        ProviderStore, RateLimit,
+    };
+    use crate::manifest::{ProviderFormat, ProviderKind, ProviderSpec};
     use std::time::{Duration, Instant};
 
     const UI_BASE: &str = "http://127.0.0.1:3939/ui/webdesk/";
@@ -1406,6 +1692,66 @@ mod tests {
     }
 
     #[test]
+    fn providers_parse_formats_and_read_files() {
+        assert_eq!(
+            parse_provider_output(ProviderFormat::Text, b"  hello\n").unwrap(),
+            serde_json::json!("  hello")
+        );
+        assert_eq!(
+            parse_provider_output(ProviderFormat::Json, b"{\"answer\":42}\n").unwrap(),
+            serde_json::json!({ "answer": 42 })
+        );
+        assert!(parse_provider_output(ProviderFormat::Json, b"not-json").is_err());
+        assert!(parse_provider_output(ProviderFormat::Text, &[0xff]).is_err());
+
+        let path = std::env::temp_dir().join(format!(
+            "misty-webdesk-provider-{}-{}.json",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_nanos()
+        ));
+        std::fs::write(&path, "{\"ok\":true}").unwrap();
+        let spec = ProviderSpec {
+            id: "file-test".into(),
+            kind: ProviderKind::File,
+            format: ProviderFormat::Json,
+            interval_ms: 1000,
+            timeout_ms: 2000,
+            path: Some(path.to_string_lossy().into_owned()),
+            command: None,
+        };
+        assert_eq!(
+            execute_provider(&spec).unwrap(),
+            serde_json::json!({ "ok": true })
+        );
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn provider_store_starts_pending_and_tracks_updates() {
+        let spec = ProviderSpec {
+            id: "loadavg".into(),
+            kind: ProviderKind::File,
+            format: ProviderFormat::Text,
+            interval_ms: 1000,
+            timeout_ms: 2000,
+            path: Some("/proc/loadavg".into()),
+            command: None,
+        };
+        let store = ProviderStore::new(std::slice::from_ref(&spec));
+        assert_eq!(store.generation(), 0);
+        assert_eq!(store.get("loadavg").unwrap()["status"], "pending");
+        assert!(store.update(&spec, Ok(serde_json::json!("0.10 0.20"))));
+        assert_eq!(store.generation(), 1);
+        assert_eq!(store.get("loadavg").unwrap()["status"], "ok");
+        assert_eq!(store.get("loadavg").unwrap()["value"], "0.10 0.20");
+        assert!(!store.update(&spec, Ok(serde_json::json!("0.10 0.20"))));
+        assert_eq!(store.list().len(), 1);
+    }
+
+    #[test]
     fn bridge_config_debug_redacts_token() {
         let cfg = crate::bridge::BridgeConfig {
             base: "http://127.0.0.1:3939".into(),
@@ -1434,6 +1780,8 @@ mod tests {
             "theme.set",
             "theme.setFor",
             "stats.subscribe",
+            "providers.list",
+            "providers.get",
         ] {
             assert!(is_known_method(method), "{method} should be known");
         }
