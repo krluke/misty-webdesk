@@ -90,8 +90,9 @@ Reference UI rendered correctly on DRM (captured via `grim`):
 
 - Only eDP-1 is connected on the device (`DP-1`, `DP-2`, `HDMI-A-1`
   disconnected), so **2-output / physical hotplug** was not exercised.
-- **Fractional scale** (e.g. `MISTY_SCALE=1.25`) was not re-login tested in this
-  session; scale 1.0 verified.
+- **Fractional scale**: verified separately on real DRM with `MISTY_SCALE=1.25`
+  (logical 1536x864, panel 1536x40, overlay 1536x824 at y=40, `usableY=40`,
+  `DEVICE VERIFY OK (0 warnings)`) — see `docs/phase8-report.md`.
 - fcitx5 was started manually during the initial verification session because
   the running session wrapper predated commit `070db54`. After applying the
   new generation and re-logging in, the session wrapper auto-started

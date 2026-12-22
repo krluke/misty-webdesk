@@ -43,17 +43,30 @@ Fractional scale was exercised inside the live DRM session with a nested
 So the WebDesk host already follows fractional-scale logical geometry (panel and
 background sized to the scaled output, exclusive zone intact).
 
-## 4. Remaining user-assisted steps
+## 4. Fractional scale on real DRM — PASS
 
-1. **Fractional scale on real DRM** — switch to the `-scale` generation, log
-   into WebDesk, then let the agent run:
-   `EXPECT_SCALE=1.25 EXPECT_FCITX5=1 bash scripts/device-verify-webdesk.sh`
-   and capture a `grim` screenshot.
-2. **Second output / hotplug** — plug the external display while
+After switching to the `-scale` generation and logging into WebDesk again:
+
+- compositor env: `MISTY_SCALE=1.25`, `MISTY_DRM_DEVICE=/dev/dri/card1`,
+  `MISTY_TEMPLATE_DIR=<webdesk package templates>`.
+- `/api/outputs`: `1536x864`, `scale=1.25`, `usableY=40`, `usableH=824`.
+- `/api/layers`: `webdesk-background 1536x864`, `webdesk-panel 1536x40`
+  (`exclusive_zone=40`), overlay `1536x824` at `y=40`.
+- `EXPECT_SCALE=1.25 EXPECT_FCITX5=1 scripts/device-verify-webdesk.sh` →
+  **`DEVICE VERIFY OK (0 warning(s))`**.
+- `grim` screenshots of the panel and the Overview overlay at 1.25 scale show
+  crisp text, no clipping, and the overlay stays inside the scaled area.
+
+## 5. Remaining user-assisted steps
+
+1. **Second output / hotplug** — plug the external display while
    `WAIT_OUTPUTS=2 WAIT_TIMEOUT=180 EXPECT_OUTPUTS=2` is running.
-3. **Session lock (swaylock)** — switch to the `-lock` generation, run
+2. **Session lock (swaylock)** — switch to the `-lock` generation, run
    `swaylock` inside the session, unlock with the account password; the agent
    verifies `session_locked=1` while locked and `0` after unlocking.
+3. **Restore the normal generation** (scale 1.0) after the scale check:
+   `sudo nixos-rebuild switch --flake /home/luke/misty-webdesk-nixos#nixos-btw`
+   and `sudo systemctl restart display-manager`.
 4. **Config source of truth** — keep `/home/luke/misty-webdesk-nixos` as the
    source of truth or merge it into `/etc/nixos`.
 

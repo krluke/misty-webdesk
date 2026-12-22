@@ -110,8 +110,12 @@ is listed in `docs/device-verification.md`.
   (`/dev/dri/renderD128`, `/dev/udmabuf`, dmabuf fds; no disable flag); real
   fcitx5 + mozc preedit/candidate/commit in overlay search (`あ`); focus return
   and Overview/Esc verified.
-- [ ] **PENDING (device)** — 2-output/physical hotplug (only eDP-1 connected),
-  fractional scale re-login check, and optional interactive peripheral checks.
+- [ ] **PENDING (device)** — 2-output/physical hotplug (only eDP-1 connected)
+  and optional interactive peripheral checks.
+- [x] **PASS (device)** — fractional scale `MISTY_SCALE=1.25` on real DRM:
+  logical 1536x864, panel 1536x40 (exclusive zone 40), overlay 1536x824,
+  `usableY=40`, `DEVICE VERIFY OK (0 warnings)`, screenshots confirm crisp text
+  and no clipping (`docs/phase8-report.md`).
 
 ## 8. User-defined providers (Phase 4)
 
