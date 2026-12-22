@@ -5,8 +5,8 @@
 ### Added
 
 - Phase 8 device-matrix tooling: staged `MISTY_SCALE=1.25` and swaylock-allowlist
-  NixOS generations are prepared on the reference device, and fractional-scale
-  geometry was pre-validated with a nested scaled Misty inside the live DRM
+  NixOS generations are prepared on the reference device; fractional scale
+  (1.25) and 2-output hotplug **and** hot-unplug were verified on the real DRM
   session (`docs/phase8-report.md`).
 - `scripts/device-verify-webdesk.sh` gained `WAIT_OUTPUTS`/`WAIT_TIMEOUT`
   (wait for a hotplugged second output) and `EXPECT_LOCK` (session-lock state

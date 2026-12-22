@@ -110,10 +110,12 @@ is listed in `docs/device-verification.md`.
   (`/dev/dri/renderD128`, `/dev/udmabuf`, dmabuf fds; no disable flag); real
   fcitx5 + mozc preedit/candidate/commit in overlay search (`あ`); focus return
   and Overview/Esc verified.
-- [x] **PASS (device)** — 2-output hotplug: external HDMI output attached produced
-  one background + one panel per output (no duplicates), host created them
-  live, `usableY=40` on both outputs, `DEVICE VERIFY OK (0 warnings)`; hot-unplug
-  cleanup recorded in `docs/phase8-report.md`.
+- [x] **PASS (device)** — 2-output hotplug **and** hot-unplug: external HDMI
+  output attached produced one background + one panel per output (no
+  duplicates), host created them live, `usableY=40` on both outputs,
+  `DEVICE VERIFY OK (0 warnings)`; after unplugging, the removed output's
+  surfaces disappeared, the remaining output kept its surfaces, and
+  compositor/host pids were unchanged (`docs/phase8-report.md`).
 - [ ] **PENDING (device)** — optional interactive peripheral checks.
 - [x] **PASS (device)** — fractional scale `MISTY_SCALE=1.25` on real DRM:
   logical 1536x864, panel 1536x40 (exclusive zone 40), overlay 1536x824,

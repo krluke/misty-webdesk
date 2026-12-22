@@ -73,21 +73,27 @@ With the external output connected (HDMI-A-1) in the scale-1.25 session:
 - A full-desktop `grim` capture shows the WebDesk background and panel rendered
   on both outputs.
 
-Hot-unplug (cable removal) verification: pending — the removed output's
-background/panel surfaces must disappear while the remaining output keeps its
-surfaces.
+Hot-unplug (cable removal) verification: **PASS**.
+
+- `/api/outputs` back to a single output (`misty-drm-EmbeddedDisplayPort-1`).
+- `/api/layers`: only the remaining output keeps `webdesk-background` and
+  `webdesk-panel`; the removed output's surfaces are gone.
+- Compositor pid (`14346`) and host pid (`14387`) unchanged — the host
+  reconciled the output removal instead of restarting.
+- WebKitWebProcess count dropped from 4 to 3 (the removed surface's content
+  process was reclaimed).
+- `/api/errors` 0; `EXPECT_OUTPUTS=1 EXPECT_SCALE=1.25 EXPECT_FCITX5=1
+  scripts/device-verify-webdesk.sh` → **`DEVICE VERIFY OK (0 warning(s))`**.
 
 ## 6. Remaining user-assisted steps
 
-1. **Hot-unplug check** — unplug the external output; the agent verifies that
-   only the removed output's surfaces disappear (no restart of the host).
-2. **Session lock (swaylock)** — switch to the `-lock` generation, run
+1. **Session lock (swaylock)** — switch to the `-lock` generation, run
    `swaylock` inside the session, unlock with the account password; the agent
    verifies `session_locked=1` while locked and `0` after unlocking.
-3. **Restore the normal generation** (scale 1.0) after the scale check:
+2. **Restore the normal generation** (scale 1.0) after the scale check:
    `sudo nixos-rebuild switch --flake /home/luke/misty-webdesk-nixos#nixos-btw`
    and `sudo systemctl restart display-manager`.
-4. **Config source of truth** — keep `/home/luke/misty-webdesk-nixos` as the
+3. **Config source of truth** — keep `/home/luke/misty-webdesk-nixos` as the
    source of truth or merge it into `/etc/nixos`.
 
 Full commands are documented in `docs/device-verification.md` (§4–§7).

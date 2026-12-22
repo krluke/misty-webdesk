@@ -90,9 +90,10 @@ Reference UI rendered correctly on DRM (captured via `grim`):
 
 - **2-output / hotplug**: verified with an external HDMI output attached —
   both outputs got their own background/panel surfaces (no duplicates), host
-  created them live without restart, `DEVICE VERIFY OK (0 warnings)`. The
-  hot-unplug side (surfaces of the removed output must disappear) was pending
-  at the time of writing.
+  created them live without restart, `DEVICE VERIFY OK (0 warnings)`; after
+  unplugging the cable the removed output's surfaces disappeared, the remaining
+  output kept its surfaces, and compositor/host pids were unchanged
+  (`docs/phase8-report.md`).
 - **Fractional scale**: verified separately on real DRM with `MISTY_SCALE=1.25`
   (logical 1536x864, panel 1536x40, overlay 1536x824 at y=40, `usableY=40`,
   `DEVICE VERIFY OK (0 warnings)`) — see `docs/phase8-report.md`.
