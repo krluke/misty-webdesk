@@ -101,21 +101,34 @@ ELF), logged into WebDesk and ran `swaylock` from a session terminal:
 - The compositor stayed alive with the same session wrapper and fcitx5; host
   and WebKit processes remained unchanged.
 
-Unlock (password entry → `EXPECT_LOCK=0`) verification: pending.
+## 6.1 Unlock side — PASS
 
-## 7. Remaining user-assisted steps
+After entering the account password at the swaylock screen:
 
-1. **Unlock verification** — enter the account password to unlock; the agent
-   verifies `session_locked=false`, `session_lock_owner=none`, WebDesk surfaces
-   restored and errors 0.
-2. **Restore the normal generation** (scale 1.0) after the checks:
+- `/api/stats/frame`: `session_locked=false`, `session_lock_owner=none`,
+  `session_lock_confirmed=false`, `session_lock_recovery_available=false`.
+- `/api/layers`: `webdesk-background` and `webdesk-panel` present again on the
+  eDP output (`1920x1080` / `1920x40`, `exclusive_zone=40`),
+  `usableY=40`.
+- swaylock process gone; compositor (16199), host (16240) and fcitx5 (16239)
+  pids unchanged — no session or host restart on lock/unlock.
+- `/api/errors` 0; `EXPECT_LOCK=0 EXPECT_SCALE=1.0 EXPECT_FCITX5=1
+  scripts/device-verify-webdesk.sh` → **`DEVICE VERIFY OK (0 warning(s))`**.
+
+## 7. Remaining steps
+
+1. **Restore the normal generation** (optional; both `-scale` and `-lock`
+   variants are staged flakes with the same packages):
    `sudo nixos-rebuild switch --flake /home/luke/misty-webdesk-nixos#nixos-btw`
    and `sudo systemctl restart display-manager`.
-3. **Config source of truth** — keep `/home/luke/misty-webdesk-nixos` as the
-   source of truth or merge it into `/etc/nixos`.
-4. **Core `v1.0.0` scope note** — the WebDesk session lock/unlock flow is now
-   verified end-to-end; the Core checklist additionally expects the same on the
-   Core-only (Standard) session and the recovery flow.
+2. **Config source of truth** — keep `/home/luke/misty-webdesk-nixos` as the
+   source of truth or merge it into `/etc/nixos` (diff is small: a 6-line
+   `programs.mistyWebdesk` block and the `misty-webdesk` flake input/module).
+3. **Core `v1.0.0` scope note** — the WebDesk session lock/unlock flow is
+   verified end-to-end. The Core checklist additionally expects the same on the
+   Core-only (Standard) session and the recovery flow (`-lock` here is the
+   WebDesk session; a Standard-session lock variant can be staged the same way
+   if Core wants that evidence before tagging `v1.0.0`).
 
 Full commands are documented in `docs/device-verification.md` (§4–§7).
 
