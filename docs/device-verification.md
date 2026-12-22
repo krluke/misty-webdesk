@@ -98,7 +98,99 @@ Run these in the active WebDesk session:
    the Phase 3 report. Expect lower animation CPU than nested software
    rendering.
 
-## 4. What to capture if something fails
+## 4. Fractional scale verification (prepared variant)
+
+A staged configuration with `MISTY_SCALE = "1.25"` is pre-built on the device at
+`/home/luke/misty-webdesk-nixos-scale` (user-run switch only):
+
+```sh
+sudo nixos-rebuild switch --flake /home/luke/misty-webdesk-nixos-scale#nixos-btw
+sudo systemctl restart display-manager
+```
+
+Log into `Misty WebDesk (webdesk)` again, then verify from SSH:
+
+```sh
+XDG_RUNTIME_DIR=/run/user/1000 WAYLAND_DISPLAY=wayland-misty-0 \
+  EXPECT_SCALE=1.25 EXPECT_FCITX5=1 \
+  bash /home/luke/misty-webdesk/scripts/device-verify-webdesk.sh
+```
+
+Checklist:
+
+- `/api/outputs` reports `scale=1.25` and a logical size smaller than the
+  physical 1920x1080 (e.g. 1536x864).
+- `webdesk-panel` / `webdesk-background` layer geometry follows the scaled
+  logical size; text in the panel is not oversized or clipped.
+- The overlay (Overview) is positioned inside the scaled area.
+- Optional: capture a screenshot with `grim` for the record.
+
+After the check, restore the normal generation:
+
+```sh
+sudo nixos-rebuild switch --flake /home/luke/misty-webdesk-nixos#nixos-btw
+sudo systemctl restart display-manager
+```
+
+## 5. Second output / physical hotplug
+
+The verification script can wait for a second output to appear:
+
+```sh
+XDG_RUNTIME_DIR=/run/user/1000 WAYLAND_DISPLAY=wayland-misty-0 \
+  WAIT_OUTPUTS=2 WAIT_TIMEOUT=180 EXPECT_OUTPUTS=2 \
+  bash /home/luke/misty-webdesk/scripts/device-verify-webdesk.sh
+```
+
+Procedure: run the command above, then plug the external output (HDMI/DP).
+Expected: `/api/outputs` lists both outputs, `webdesk-background` and
+`webdesk-panel` exist once per output (no duplicates on the same output), and
+unplugging destroys the surfaces of the removed output. This needs a physical
+cable, so it cannot be completed over SSH alone.
+
+## 6. Session lock (swaylock) verification — Core `v1.0.0` blocker
+
+A staged configuration that allowlists the real swaylock ELF
+(`MISTY_SESSION_LOCK_CLIENTS = .../swaylock-effects-1.7.0.0/bin/swaylock`) is
+pre-built at `/home/luke/misty-webdesk-nixos-lock`:
+
+```sh
+sudo nixos-rebuild switch --flake /home/luke/misty-webdesk-nixos-lock#nixos-btw
+sudo systemctl restart display-manager
+```
+
+Then, inside the logged-in WebDesk session (a terminal in the session, e.g. via
+Super+Enter or the Overview launcher):
+
+```sh
+swaylock
+```
+
+Enter the account password to unlock. Verify over SSH (the bridge stays
+reachable while locked):
+
+```sh
+XDG_RUNTIME_DIR=/run/user/1000 WAYLAND_DISPLAY=wayland-misty-0 \
+  EXPECT_LOCK=1 \
+  bash /home/luke/misty-webdesk/scripts/device-verify-webdesk.sh
+```
+
+Expected while locked: `session_locked=1`, `session_lock_owner=primary`, and a
+lock surface on every output. After unlocking, re-run with `EXPECT_LOCK=0`.
+
+Note: this covers the lock/unlock flow for the **WebDesk session**. The Core
+`v1.0.0` checklist additionally expects the same check on the Core-only
+(Standard) session and the recovery path; those remain Core-side tasks.
+
+## 7. Configuration source of truth
+
+The WebDesk NixOS configuration currently lives in
+`/home/luke/misty-webdesk-nixos` (plus the `-scale` / `-lock` variants). Either
+keep that as the source of truth for `nixos-rebuild --flake ...`, or merge it
+into `/etc/nixos` so the classic `sudo nixos-rebuild switch` keeps the WebDesk
+module and the shared `programs.misty.settings`.
+
+## 8. What to capture if something fails
 
 - Output of `scripts/device-verify-webdesk.sh`.
 - `/api/version`, `/api/layers`, `/api/outputs`, `/api/errors` (do not include

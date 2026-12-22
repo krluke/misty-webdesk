@@ -4,6 +4,11 @@
 
 ### Added
 
+- `scripts/device-verify-webdesk.sh` gained `WAIT_OUTPUTS`/`WAIT_TIMEOUT`
+  (wait for a hotplugged second output) and `EXPECT_LOCK` (session-lock state
+  check) so the fractional-scale, multi-output and swaylock verifications can be
+  driven from one command; `docs/device-verification.md` documents the prepared
+  device variants (`-scale`, `-lock`).
 - Host diagnostics: `host.info` now embeds a `diagnostics` object and a new
   capability-gated `host.diagnostics` method reports uptime, live surfaces and
   WebKit content-process termination counters (crash/kill) with the last

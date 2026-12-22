@@ -8,7 +8,10 @@
 #   MISTY_BRIDGE_PORT=3939      Misty bridge port
 #   WEBDESK_TEMPLATE=webdesk    expected active template
 #   EXPECT_OUTPUTS=1            fail if fewer outputs are connected
+#   WAIT_OUTPUTS=2              wait until N outputs are connected (hotplug test)
+#   WAIT_TIMEOUT=120            max seconds to wait for WAIT_OUTPUTS
 #   EXPECT_SCALE=1.0            fail unless any output reports this scale
+#   EXPECT_LOCK=1               require session_locked state (1/0)
 #   EXPECT_FCITX5=1             fail unless fcitx5 is running
 set -euo pipefail
 
@@ -126,6 +129,22 @@ fi
 
 echo "== outputs and layer surfaces =="
 outputs="$(api /api/outputs || true)"
+WAIT_OUTPUTS="${WAIT_OUTPUTS:-0}"
+WAIT_TIMEOUT="${WAIT_TIMEOUT:-0}"
+if [ "$WAIT_OUTPUTS" -gt 0 ]; then
+  echo "INFO: waiting for $WAIT_OUTPUTS output(s) (timeout ${WAIT_TIMEOUT}s)"
+  deadline=$(( $(date +%s) + WAIT_TIMEOUT ))
+  while :; do
+    count="$(printf '%s' "$outputs" | python3 -c 'import json,sys; print(len(json.load(sys.stdin)))' 2>/dev/null || echo 0)"
+    [ "$count" -ge "$WAIT_OUTPUTS" ] && break
+    if [ "$WAIT_TIMEOUT" -gt 0 ] && [ "$(date +%s)" -ge "$deadline" ]; then
+      echo "WARN: timed out waiting for $WAIT_OUTPUTS output(s) (have $count)" >&2
+      break
+    fi
+    sleep 1
+    outputs="$(api /api/outputs || true)"
+  done
+fi
 if OUTPUTS_JSON="$outputs" python3 <<'PY'
 import json, os, sys
 
@@ -296,6 +315,17 @@ PY
 fi
 
 echo "== optional session services =="
+EXPECT_LOCK="${EXPECT_LOCK:-}"
+if [ -n "$EXPECT_LOCK" ]; then
+  frame="$(api /api/stats/frame || true)"
+  locked="$(printf '%s' "$frame" | python3 -c 'import json,sys; print("1" if json.load(sys.stdin).get("session_locked") else "0")' 2>/dev/null || echo 0)"
+  owner="$(printf '%s' "$frame" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("session_lock_owner") or "none")' 2>/dev/null || echo none)"
+  if [ "$locked" = "$EXPECT_LOCK" ]; then
+    pass "session lock state matches expectation (locked=$locked owner=$owner)"
+  else
+    fail "session_locked=$locked (expected $EXPECT_LOCK, owner=$owner)"
+  fi
+fi
 # The NixOS fcitx5-with-addons wrapper process has comm `.fcitx5-wrapped`
 # while the inner process is the allowlisted fcitx5 ELF; accept either.
 FCITX_PIDS="$(ps -u "$(id -u)" -o pid=,comm= 2>/dev/null | awk '$2 == "fcitx5" || $2 == ".fcitx5-wrapped" { print $1 }' | tr '\n' ' ' || true)"
