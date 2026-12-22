@@ -57,10 +57,30 @@ After switching to the `-scale` generation and logging into WebDesk again:
 - `grim` screenshots of the panel and the Overview overlay at 1.25 scale show
   crisp text, no clipping, and the overlay stays inside the scaled area.
 
-## 5. Remaining user-assisted steps
+## 5. Second output / physical hotplug — PASS (plug side)
 
-1. **Second output / hotplug** — plug the external display while
-   `WAIT_OUTPUTS=2 WAIT_TIMEOUT=180 EXPECT_OUTPUTS=2` is running.
+With the external output connected (HDMI-A-1) in the scale-1.25 session:
+
+- `/api/outputs`: `misty-drm-EmbeddedDisplayPort-1` (1536x864, active) and
+  `misty-drm-HDMIA-1` (1536x864, x=1536, inactive), both `scale=1.25`.
+- `/api/layers`: `background=2`, `panel=2` — one background and one panel per
+  output, no duplicates on the same output, `exclusive_zone=40` on both panels,
+  `usableY=40` on both outputs.
+- `EXPECT_OUTPUTS=2 EXPECT_SCALE=1.25 EXPECT_FCITX5=1
+  scripts/device-verify-webdesk.sh` → **`DEVICE VERIFY OK (0 warning(s))`**.
+- Host tree grew to 4 WebKitWebProcess (one per surface) — the host created the
+  new surfaces on hotplug without restarting.
+- A full-desktop `grim` capture shows the WebDesk background and panel rendered
+  on both outputs.
+
+Hot-unplug (cable removal) verification: pending — the removed output's
+background/panel surfaces must disappear while the remaining output keeps its
+surfaces.
+
+## 6. Remaining user-assisted steps
+
+1. **Hot-unplug check** — unplug the external output; the agent verifies that
+   only the removed output's surfaces disappear (no restart of the host).
 2. **Session lock (swaylock)** — switch to the `-lock` generation, run
    `swaylock` inside the session, unlock with the account password; the agent
    verifies `session_locked=1` while locked and `0` after unlocking.
