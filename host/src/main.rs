@@ -398,7 +398,39 @@ struct AppState {
     next_view_id: u64,
     last_generation: u64,
     last_provider_generation: u64,
+    started: Instant,
+    web_process_terminations: HashMap<String, u64>,
+    last_web_process_termination: Option<(String, String)>,
     pending_replies: Vec<(u64, Value, Result<Value, HostError>)>,
+}
+
+/// Host-side diagnostics exposed to the Web UI (`host.info` / `host.diagnostics`).
+fn diagnostics_json(st: &AppState) -> Value {
+    let mut surfaces = Vec::new();
+    for view in &st.views {
+        surfaces.push(json!({
+            "id": view.surface_id,
+            "output": view.output,
+            "initialized": view.initialized,
+        }));
+    }
+    let mut terminations = serde_json::Map::new();
+    let mut total = 0u64;
+    for (surface, count) in &st.web_process_terminations {
+        terminations.insert(surface.clone(), json!(count));
+        total += count;
+    }
+    json!({
+        "uptimeSeconds": st.started.elapsed().as_secs(),
+        "views": st.views.len(),
+        "surfaces": surfaces,
+        "webProcessTerminations": Value::Object(terminations),
+        "totalWebProcessTerminations": total,
+        "lastWebProcessTermination": match &st.last_web_process_termination {
+            Some((surface, reason)) => json!({ "surface": surface, "reason": reason }),
+            None => Value::Null,
+        },
+    })
 }
 
 fn eval_js(webview: &WebView, script: &str) {
@@ -641,6 +673,7 @@ fn is_known_method(method: &str) -> bool {
         method,
         "state.snapshot"
             | "host.info"
+            | "host.diagnostics"
             | "surface.list"
             | "stats.subscribe"
             | "stats.unsubscribe"
@@ -909,10 +942,22 @@ fn create_view(
     }
     {
         let surface_id = spec.id.clone();
+        let weak_termination = weak.clone();
         view.connect_web_process_terminated(move |view, reason| {
+            let reason_text = format!("{reason:?}");
             eprintln!(
-                "webdesk-host: web process terminated surface={surface_id} reason={reason:?}; reloading"
+                "webdesk-host: web process terminated surface={surface_id} reason={reason_text}; reloading"
             );
+            if let Some(rc) = weak_termination.upgrade() {
+                if let Ok(mut st) = rc.try_borrow_mut() {
+                    *st
+                        .web_process_terminations
+                        .entry(surface_id.clone())
+                        .or_insert(0) += 1;
+                    st.last_web_process_termination =
+                        Some((surface_id.clone(), reason_text.clone()));
+                }
+            }
             view.reload();
         });
     }
@@ -1216,8 +1261,22 @@ fn handle_page_message(
             queue_reply(rc, view_id, request_id, Ok(snapshot));
         }
         "host.info" => {
-            let info = rc.borrow().shared.mirror.host_info(&spec.id);
+            let info = {
+                let st = rc.borrow();
+                let mut info = st.shared.mirror.host_info(&spec.id);
+                if let Value::Object(map) = &mut info {
+                    map.insert("diagnostics".into(), diagnostics_json(&st));
+                }
+                info
+            };
             queue_reply(rc, view_id, request_id, Ok(info));
+        }
+        "host.diagnostics" => {
+            let diagnostics = {
+                let st = rc.borrow();
+                diagnostics_json(&st)
+            };
+            queue_reply(rc, view_id, request_id, Ok(diagnostics));
         }
         "providers.list" => {
             let providers = rc.borrow().shared.providers.list();
@@ -1698,6 +1757,9 @@ fn main() {
                 next_view_id: 1,
                 last_generation: shared.mirror.generation(),
                 last_provider_generation: shared.providers.generation(),
+                started: Instant::now(),
+                web_process_terminations: HashMap::new(),
+                last_web_process_termination: None,
                 pending_replies: Vec::new(),
             }));
             for idx in 0..shared.manifest.surfaces.len() {

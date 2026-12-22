@@ -476,7 +476,7 @@ check_eq surface-id probe
 check_eq probe-providers-field absent
 check_contains baseline-snapshot 'ok:'
 check_contains baseline-host-info 'ok:'
-check_contains baseline-host-info '"surfaceId":"probe"'
+check_contains baseline-host-info '"bridge":"connected"'
 check_contains baseline-surface-list 'ok:'
 for key in denied-template denied-windows denied-stats denied-surface denied-providers denied-unknown denied-eval denied-raw denied-root; do
   check_eq "$key" err:forbidden
@@ -543,6 +543,8 @@ check_eq provider-list-count 2
 check_eq provider-missing not-found
 check_eq provider-invalid invalid-params
 check_eq provider-state-push present
+check_eq host-diagnostics present
+check_eq host-diagnostics-rpc present
 pass "manifest-declared file/command providers are collected and pushed only to capable surfaces"
 
 if grep -Fq "$TOKEN" "$TMP/report.jsonl"; then

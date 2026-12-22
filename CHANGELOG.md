@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- Host diagnostics: `host.info` now embeds a `diagnostics` object and a new
+  capability-gated `host.diagnostics` method reports uptime, live surfaces and
+  WebKit content-process termination counters (crash/kill) with the last
+  termination reason. SDK/mock expose `host.diagnostics()`.
+- GitHub Actions CI (`.github/workflows/ci.yml`): Node SDK/template jobs and a
+  Nix job running `nix flake check`, the devShell test suite and host unit
+  tests. The nested-session E2E stays a local/device step because it needs a
+  parent Wayland session.
+- Release notes for v0.1.1 (`docs/release-notes-v0.1.1.md`).
+
 ## 0.1.1 (2026-12-21)
 
 ### Fixed

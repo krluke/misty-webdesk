@@ -28,7 +28,16 @@ bash -n scripts/e2e-host.sh scripts/perf-host.sh scripts/device-verify-webdesk.s
 node --test sdk/test.mjs tests/layout.test.mjs
 
 if [ -x "$ROOT/host/target/debug/webdesk-host" ]; then
-  "$ROOT/host/target/debug/webdesk-host" --check-manifest templates/webdesk/ui/webdesk/webdesk.json
+  # The debug binary needs the GTK/WebKit runtime libraries; run it inside the
+  # provided Nix shell when available so plain `scripts/check.sh` works too.
+  if command -v nix-shell >/dev/null 2>&1 && [ -f "$ROOT/host/shell.nix" ]; then
+    nix-shell "$ROOT/host/shell.nix" --run \
+      "$ROOT/host/target/debug/webdesk-host --check-manifest $ROOT/templates/webdesk/ui/webdesk/webdesk.json"
+  elif "$ROOT/host/target/debug/webdesk-host" --version >/dev/null 2>&1; then
+    "$ROOT/host/target/debug/webdesk-host" --check-manifest templates/webdesk/ui/webdesk/webdesk.json
+  else
+    echo "SKIP: host debug binary cannot load GTK/WebKit libs here (use host/shell.nix)"
+  fi
 else
   echo "SKIP: host debug binary not built (--check-manifest)"
 fi

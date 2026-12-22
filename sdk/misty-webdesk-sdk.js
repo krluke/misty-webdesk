@@ -127,6 +127,9 @@ export function createWebdesk(bootstrap = globalThis.__webdesk) {
       info() {
         return invoke("host.info", {});
       },
+      diagnostics() {
+        return invoke("host.diagnostics", {});
+      },
     },
   };
 }
@@ -229,6 +232,14 @@ export function createMockWebdesk(options = {}) {
       surfaceId: surface,
       bridge: "connected",
       engine: "mock",
+      diagnostics: {
+        uptimeSeconds: 0,
+        views: 0,
+        surfaces: [],
+        webProcessTerminations: {},
+        totalWebProcessTerminations: 0,
+        lastWebProcessTermination: null,
+      },
     },
   };
   const listeners = new Set();
@@ -406,6 +417,9 @@ export function createMockWebdesk(options = {}) {
     host: {
       async info() {
         return snapshot.host;
+      },
+      async diagnostics() {
+        return snapshot.host.diagnostics;
       },
     },
   };

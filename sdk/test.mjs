@@ -46,3 +46,14 @@ test("providers expose list/get/snapshot through SDK and mock", async () => {
   assert.equal(w.providers.snapshot().loadavg.kind, "file");
   await assert.rejects(() => w.providers.get("missing"));
 });
+
+test("host diagnostics are available through SDK and mock", async () => {
+  const w = createMockWebdesk({ surface: "panel" });
+  await w.ready;
+  const diagnostics = await w.host.diagnostics();
+  assert.equal(typeof diagnostics.uptimeSeconds, "number");
+  assert.equal(diagnostics.totalWebProcessTerminations, 0);
+  assert.equal(diagnostics.lastWebProcessTermination, null);
+  const info = await w.host.info();
+  assert.equal(info.diagnostics.totalWebProcessTerminations, 0);
+});

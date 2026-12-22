@@ -54,6 +54,17 @@ async function main() {
   const list = await w.invoke("providers.list", {});
   await report("provider-list-count", Array.isArray(list) ? list.length : -1);
   try {
+    const diagnostics = await w.invoke("host.diagnostics", {});
+    await report(
+      "host-diagnostics-rpc",
+      diagnostics && typeof diagnostics.totalWebProcessTerminations === "number"
+        ? "present"
+        : "missing",
+    );
+  } catch (err) {
+    await report("host-diagnostics-rpc", `error:${err && err.code ? err.code : "unknown"}`);
+  }
+  try {
     await w.invoke("providers.get", { id: "missing" });
     await report("provider-missing", "allowed");
   } catch (err) {

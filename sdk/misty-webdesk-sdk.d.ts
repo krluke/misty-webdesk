@@ -46,7 +46,16 @@ export interface Webdesk extends WebdeskBootstrap {
     get(id: string): Promise<ProviderEntry>;
     snapshot(): Record<string, ProviderEntry>;
   };
-  host: { info(): Promise<unknown> };
+  host: { info(): Promise<unknown>; diagnostics(): Promise<HostDiagnostics> };
+}
+
+export interface HostDiagnostics {
+  uptimeSeconds: number;
+  views: number;
+  surfaces: Array<{ id: string; output: string; initialized: boolean }>;
+  webProcessTerminations: Record<string, number>;
+  totalWebProcessTerminations: number;
+  lastWebProcessTermination: { surface: string; reason: string } | null;
 }
 
 export interface ProviderEntry {

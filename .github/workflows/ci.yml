@@ -1,0 +1,52 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  sdk:
+    name: SDK / template (Node)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+      - name: Install dependencies
+        run: npm ci
+      - name: Build template + sync SDK
+        run: npm run build
+      - name: Unit tests
+        run: npm test
+      - name: Static checks
+        run: bash scripts/check.sh
+
+  nix:
+    name: Nix build + host tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: DeterminateSystems/nix-installer-action@v31
+        with:
+          extra_nix_config: |
+            experimental-features = nix-command flakes
+            accept-flake-config = true
+      - name: Flake checks (packages + nixos module)
+        run: nix flake check
+      - name: SDK / template inside devShell
+        run: nix develop --command bash -c 'npm ci && npm run build && npm test'
+      - name: Host unit tests
+        run: nix develop --command bash -c 'cd host && cargo test --quiet'
+      # The nested-session E2E (`scripts/e2e-host.sh`) needs a parent Wayland
+      # session and a GPU-capable runner, so it stays a local/device step:
+      #   nix develop <core> --command bash scripts/e2e-host.sh

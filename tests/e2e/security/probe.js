@@ -142,6 +142,12 @@ async function main() {
 
   await probeCall("baseline-snapshot", w, "state.snapshot", {});
   await probeCall("baseline-host-info", w, "host.info", {});
+  try {
+    const info = await w.invoke("host.info", {});
+    await report("host-diagnostics", info && info.diagnostics ? "present" : "missing");
+  } catch (err) {
+    await report("host-diagnostics", `error:${err && err.code ? err.code : "unknown"}`);
+  }
   await probeCall("baseline-surface-list", w, "surface.list", {});
 
   // The probe surface has no capabilities beyond the read-only baseline.

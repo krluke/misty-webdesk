@@ -1,5 +1,7 @@
 # misty-webdesk
 
+[![CI](https://github.com/krluke/misty-webdesk/actions/workflows/ci.yml/badge.svg)](https://github.com/krluke/misty-webdesk/actions/workflows/ci.yml)
+
 **Misty Compositor 専用の Web 駆動デスクトップ環境 / インタラクティブ UI ランタイム**
 
 `misty-webdesk` は、Misty Compositor の上で動く Web 駆動のデスクトップ UI を
@@ -37,6 +39,7 @@ HTML / CSS / JavaScript / TypeScript で構築するためのプロジェクト�
 > [Phase 7 progress report](docs/phase7-report.md) /
 > [device verification procedure](docs/device-verification.md) /
 > [device verification report](docs/device-verification-report.md) /
+> [release notes v0.1.1](docs/release-notes-v0.1.1.md) /
 > [CHANGELOG](CHANGELOG.md)
 >
 > Related core project: [krluke/misty](https://github.com/krluke/misty)

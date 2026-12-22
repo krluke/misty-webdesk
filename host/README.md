@@ -19,6 +19,9 @@ The host is a normal Wayland client process owned by the user:
   `$XDG_CACHE_HOME/misty-webdesk/webkit-cache` (ephemeral fallback on failure)
 - keeps a normalized Mirror of Misty windows/outputs/template state via bridge
   snapshots + SSE `/events` + 1 Hz stats refresh
+- exposes host diagnostics (`host.info` / `host.diagnostics`): uptime, live
+  surfaces, and WebKit content-process termination counters (crash/kill) so a
+  restarted surface is observable
 - forwards capability-checked high-level commands (`windows.*` including
   `moveToWorkspace`, `workspace.*`, `apps.*`, `template.command`,
   `template.state`, `theme.*`, `surface.show/hide`) and replies asynchronously

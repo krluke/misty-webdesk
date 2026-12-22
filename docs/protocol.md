@@ -230,6 +230,29 @@ new revision (or a typed SDK helper does this).
 | `surface.show` | `host.surface` | `{ id: string }` | `{ ok: true }` |
 | `surface.hide` | `host.surface` | `{ id: string }` | `{ ok: true }` |
 
+### 4.6 Host diagnostics
+
+| Method | Capability | Params | Result |
+|---|---|---|---|
+| `host.info` | none (baseline) | none | `HostInfo` (includes a `diagnostics` object) |
+| `host.diagnostics` | `host.diagnostics` | none | `HostDiagnostics` |
+
+```ts
+interface HostDiagnostics {
+  uptimeSeconds: number;
+  views: number;
+  surfaces: Array<{ id: string; output: string; initialized: boolean }>;
+  webProcessTerminations: Record<string, number>; // per surface id
+  totalWebProcessTerminations: number;
+  lastWebProcessTermination: { surface: string; reason: string } | null;
+}
+```
+
+`webProcessTerminations` counts WebKit content-process terminations observed by
+the host (crash or kill). The host reloads the affected surface automatically and
+records the event so a page or an operator can tell that a surface was
+restarted.
+
 - Stats are polled lazily by the host only while at least one view is subscribed;
   the default interval is 1000 ms. CPU/memory/net/battery endpoints are cheap but
   should not be polled by several views independently.
