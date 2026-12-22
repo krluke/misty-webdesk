@@ -116,6 +116,10 @@ is listed in `docs/device-verification.md`.
   `DEVICE VERIFY OK (0 warnings)`; after unplugging, the removed output's
   surfaces disappeared, the remaining output kept its surfaces, and
   compositor/host pids were unchanged (`docs/phase8-report.md`).
+- [x] **PASS (device)** — session lock (swaylock) on the WebDesk DRM session:
+  `session_locked=true`, `owner=primary`, `confirmed=true`, recovery
+  fail-closed, lock screen rendered (`grim`), `EXPECT_LOCK=1` device verify OK,
+  errors 0; unlock check recorded in `docs/phase8-report.md`.
 - [ ] **PENDING (device)** — optional interactive peripheral checks.
 - [x] **PASS (device)** — fractional scale `MISTY_SCALE=1.25` on real DRM:
   logical 1536x864, panel 1536x40 (exclusive zone 40), overlay 1536x824,

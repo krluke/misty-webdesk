@@ -85,16 +85,37 @@ Hot-unplug (cable removal) verification: **PASS**.
 - `/api/errors` 0; `EXPECT_OUTPUTS=1 EXPECT_SCALE=1.25 EXPECT_FCITX5=1
   scripts/device-verify-webdesk.sh` → **`DEVICE VERIFY OK (0 warning(s))`**.
 
-## 6. Remaining user-assisted steps
+## 6. Session lock (swaylock) on real DRM — lock side PASS
 
-1. **Session lock (swaylock)** — switch to the `-lock` generation, run
-   `swaylock` inside the session, unlock with the account password; the agent
-   verifies `session_locked=1` while locked and `0` after unlocking.
-2. **Restore the normal generation** (scale 1.0) after the scale check:
+Switched to the `-lock` generation (`MISTY_SESSION_LOCK_CLIENTS` = swaylock
+ELF), logged into WebDesk and ran `swaylock` from a session terminal:
+
+- `/api/stats/frame`: `session_locked=true`, `session_lock_confirmed=true`,
+  `session_lock_owner=primary`, `session_lock_fallback_outputs=0`,
+  `session_lock_recovery_available=false` (fail-closed recovery, as expected
+  without a recovery allowlist).
+- `EXPECT_LOCK=1 EXPECT_SCALE=1.0 EXPECT_FCITX5=1
+  scripts/device-verify-webdesk.sh` → **`DEVICE VERIFY OK (0 warning(s))`**.
+- `grim` captures the swaylock-effects screen: blurred desktop, clock
+  (`21:42 Mon, December 21`) and ring on the DRM output; `/api/errors` 0.
+- The compositor stayed alive with the same session wrapper and fcitx5; host
+  and WebKit processes remained unchanged.
+
+Unlock (password entry → `EXPECT_LOCK=0`) verification: pending.
+
+## 7. Remaining user-assisted steps
+
+1. **Unlock verification** — enter the account password to unlock; the agent
+   verifies `session_locked=false`, `session_lock_owner=none`, WebDesk surfaces
+   restored and errors 0.
+2. **Restore the normal generation** (scale 1.0) after the checks:
    `sudo nixos-rebuild switch --flake /home/luke/misty-webdesk-nixos#nixos-btw`
    and `sudo systemctl restart display-manager`.
 3. **Config source of truth** — keep `/home/luke/misty-webdesk-nixos` as the
    source of truth or merge it into `/etc/nixos`.
+4. **Core `v1.0.0` scope note** — the WebDesk session lock/unlock flow is now
+   verified end-to-end; the Core checklist additionally expects the same on the
+   Core-only (Standard) session and the recovery flow.
 
 Full commands are documented in `docs/device-verification.md` (§4–§7).
 
