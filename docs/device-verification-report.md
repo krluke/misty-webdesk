@@ -88,8 +88,11 @@ Reference UI rendered correctly on DRM (captured via `grim`):
 
 ## 7. Remaining limitations / not verified
 
-- Only eDP-1 is connected on the device (`DP-1`, `DP-2`, `HDMI-A-1`
-  disconnected), so **2-output / physical hotplug** was not exercised.
+- **2-output / hotplug**: verified with an external HDMI output attached —
+  both outputs got their own background/panel surfaces (no duplicates), host
+  created them live without restart, `DEVICE VERIFY OK (0 warnings)`. The
+  hot-unplug side (surfaces of the removed output must disappear) was pending
+  at the time of writing.
 - **Fractional scale**: verified separately on real DRM with `MISTY_SCALE=1.25`
   (logical 1536x864, panel 1536x40, overlay 1536x824 at y=40, `usableY=40`,
   `DEVICE VERIFY OK (0 warnings)`) — see `docs/phase8-report.md`.
