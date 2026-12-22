@@ -8,10 +8,12 @@
   timestamp, so unchanged poll results no longer bump the provider generation
   and the unit test is no longer timing-flaky.
 - CI workflow: use the existing `DeterminateSystems/nix-installer-action@v23`
-  instead of a non-existent `@v31`, bump `actions/checkout`/`setup-node` to v7,
-  and add a `devShells.host` shell so the host unit-test step has the GTK/WebKit
-  runtime libraries. Verified locally with `nix flake check`, the devShell SDK
-  build/tests, and `nix develop .#host --command 'cd host && cargo test'`.
+  instead of a non-existent `@v31`, pass the supported `extra-conf` input
+  (previously `extra_nix_config` was silently ignored), bump
+  `actions/checkout`/`setup-node` to v7, and add a `devShells.host` shell so the
+  host unit-test step has the GTK/WebKit runtime libraries. Verified locally
+  with `nix flake check`, the devShell SDK build/tests, and
+  `nix develop .#host --command 'cd host && cargo test'`.
 
 ### Added
 
