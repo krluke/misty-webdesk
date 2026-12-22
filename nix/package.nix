@@ -2,7 +2,7 @@
 
 stdenvNoCC.mkDerivation {
   pname = "misty-webdesk";
-  version = "0.1.0";
+  version = "0.1.2";
 
   dontUnpack = true;
   dontBuild = true;

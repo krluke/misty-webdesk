@@ -9,7 +9,7 @@ HTML / CSS / JavaScript / TypeScript で構築するためのプロジェクト�
 デスクトップの見た目・アニメーション・操作感を、Misty の宣言的なウィンドウ配置と
 レイアウト契約に結び付け、統一感のある computing environment を作ることを目的とします。
 
-> **Status: Phase 9 prototype / v0.1.1 real-device verified (eDP + HDMI DRM)**
+> **Status: Phase 9 / v0.1.2 release prepared (eDP + HDMI real-device verified)**
 > Phase 1〜8 で、Rust `webdesk-host`、参照 `webdesk` Template、SDK/mock、TypeScript
 > Template ビルド、dev server、Nix flake / `programs.mistyWebdesk` セッション監督、
 > ユーザー定義プロバイダ、CSP / 専用 WebKit profile / WebKit 周辺拒否、
@@ -40,6 +40,7 @@ HTML / CSS / JavaScript / TypeScript で構築するためのプロジェクト�
 > [device verification procedure](docs/device-verification.md) /
 > [device verification report](docs/device-verification-report.md) /
 > [release notes v0.1.1](docs/release-notes-v0.1.1.md) /
+> [release notes v0.1.2](docs/release-notes-v0.1.2.md) /
 > [CHANGELOG](CHANGELOG.md)
 >
 > Related core project: [krluke/misty](https://github.com/krluke/misty)
