@@ -181,11 +181,23 @@ button {
 .window-row {
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 9px 10px;
+  gap: 6px;
+  padding: 5px 7px;
   border-radius: 8px;
   border: 1px solid rgba(126, 168, 222, 0.16);
   background: rgba(110, 150, 210, 0.06);
+  text-align: left;
+}
+.window-row .window-main {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: 1;
+  min-width: 0;
+  padding: 3px 4px;
+  border: 0;
+  background: transparent;
+  color: inherit;
   text-align: left;
 }
 .window-row:hover { background: rgba(94, 167, 255, 0.15); border-color: rgba(94, 167, 255, 0.4); }

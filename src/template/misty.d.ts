@@ -1,7 +1,16 @@
 interface MistyWindow {
   id: number;
+  x?: number;
+  y?: number;
+  w?: number;
+  h?: number;
   output?: string;
+  active?: boolean;
   hidden?: boolean;
+  minimized?: boolean;
+  alwaysOnTop?: boolean;
+  workspace?: number | null;
+  floating?: { x: number; y: number; w: number; h: number } | null;
 }
 
 interface MistyOutput {
@@ -9,6 +18,11 @@ interface MistyOutput {
   active?: boolean;
   w?: number;
   h?: number;
+  scale?: number;
+  usableX?: number;
+  usableY?: number;
+  usableW?: number;
+  usableH?: number;
 }
 
 interface MistyPlacement {
@@ -38,6 +52,8 @@ interface MistyApi {
   saveState(state: unknown): boolean;
   publishTemplateState(state: unknown): unknown;
   relayout(): unknown;
+  setInputPolicy(policy: unknown): unknown;
+  setWindowRules(rules: unknown[]): unknown;
   on(type: string, cb: (event: MistyTemplateEvent) => void): () => void;
   log(level: string, ...args: unknown[]): void;
 }

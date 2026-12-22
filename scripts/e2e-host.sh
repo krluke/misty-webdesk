@@ -448,7 +448,8 @@ for _ in $(seq 1 150); do
   layers="$(api /api/layers || true)"
   if printf '%s' "$layers" | grep -q 'webdesk-probe' && \
      printf '%s' "$layers" | grep -q 'webdesk-template-probe' && \
-     printf '%s' "$layers" | grep -q 'webdesk-providers-probe'; then
+     printf '%s' "$layers" | grep -q 'webdesk-providers-probe' && \
+     printf '%s' "$layers" | grep -q 'webdesk-windows-probe'; then
     break
   fi
   sleep 0.1
@@ -456,12 +457,14 @@ done
 printf '%s' "$layers" | grep -q 'webdesk-probe' || fail "probe layer surface missing: $layers"
 printf '%s' "$layers" | grep -q 'webdesk-template-probe' || fail "template-probe layer surface missing: $layers"
 printf '%s' "$layers" | grep -q 'webdesk-providers-probe' || fail "providers-probe layer surface missing: $layers"
+printf '%s' "$layers" | grep -q 'webdesk-windows-probe' || fail "windows-probe layer surface missing: $layers"
 
 for _ in $(seq 1 200); do
   kill -0 "$HOST_PID" 2>/dev/null || fail "security host exited while probes ran"
   if [ "$(report_value probe-done)" = "1" ] && \
      [ "$(report_value template-done)" = "1" ] && \
-     [ "$(report_value providers-done)" = "1" ]; then
+     [ "$(report_value providers-done)" = "1" ] && \
+     [ "$(report_value windows-done)" = "1" ]; then
     break
   fi
   sleep 0.1
@@ -469,6 +472,7 @@ done
 [ "$(report_value probe-done)" = "1" ] || fail "security probe did not finish"
 [ "$(report_value template-done)" = "1" ] || fail "template probe did not finish"
 [ "$(report_value providers-done)" = "1" ] || fail "providers probe did not finish"
+[ "$(report_value windows-done)" = "1" ] || fail "windows probe did not finish"
 
 check_eq bootstrap present
 check_eq ready resolved
@@ -478,7 +482,7 @@ check_contains baseline-snapshot 'ok:'
 check_contains baseline-host-info 'ok:'
 check_contains baseline-host-info '"bridge":"connected"'
 check_contains baseline-surface-list 'ok:'
-for key in denied-template denied-windows denied-stats denied-surface denied-providers denied-unknown denied-eval denied-raw denied-root; do
+for key in denied-template denied-windows denied-stats denied-surface denied-providers denied-windows-setflags denied-windows-move denied-windows-resize denied-unknown denied-eval denied-raw denied-root; do
   check_eq "$key" err:forbidden
 done
 check_eq csp-fetch blocked
@@ -546,6 +550,16 @@ check_eq provider-state-push present
 check_eq host-diagnostics present
 check_eq host-diagnostics-rpc present
 pass "manifest-declared file/command providers are collected and pushed only to capable surfaces"
+
+check_eq windows-surface-id windows-probe
+check_eq windows-setflags-invalid err:invalid-params
+check_eq windows-setflags-invalid-rect err:invalid-params
+check_eq windows-setflags-missing err:not-found
+check_eq windows-move-missing err:not-found
+check_eq windows-resize-missing err:not-found
+check_eq windows-resize-invalid err:invalid-params
+check_eq windows-move-unknown-param err:invalid-params
+pass "windows.* management methods validate parameters and require live windows"
 
 if grep -Fq "$TOKEN" "$TMP/report.jsonl"; then
   fail "bridge token appeared in page-visible scan data"

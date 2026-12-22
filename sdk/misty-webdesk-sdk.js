@@ -63,6 +63,16 @@ export function createWebdesk(bootstrap = globalThis.__webdesk) {
       moveToWorkspace(id, workspace) {
         return invoke("windows.moveToWorkspace", { id: Number(id), workspace: Number(workspace) });
       },
+      setFlags(id, flags) {
+        const patch = flags && typeof flags === "object" ? flags : {};
+        return invoke("windows.setFlags", { ...patch, id: Number(id) });
+      },
+      move(id, x, y) {
+        return invoke("windows.move", { id: Number(id), x: Number(x), y: Number(y) });
+      },
+      resize(id, w, h) {
+        return invoke("windows.resize", { id: Number(id), w: Number(w), h: Number(h) });
+      },
     },
     workspace: {
       activate(index) {
@@ -156,6 +166,9 @@ export function createMockWebdesk(options = {}) {
         y: 52,
         w: 460,
         h: 520,
+        minimized: false,
+        alwaysOnTop: false,
+        floating: null,
       },
       {
         id: 2,
@@ -168,6 +181,9 @@ export function createMockWebdesk(options = {}) {
         y: 52,
         w: 460,
         h: 520,
+        minimized: false,
+        alwaysOnTop: false,
+        floating: null,
       },
       {
         id: 3,
@@ -180,6 +196,9 @@ export function createMockWebdesk(options = {}) {
         y: 52,
         w: 460,
         h: 520,
+        minimized: false,
+        alwaysOnTop: false,
+        floating: null,
       },
     ],
     outputs: [
@@ -266,6 +285,93 @@ export function createMockWebdesk(options = {}) {
     notify();
     return { accepted: true };
   }
+  const WINDOW_FLAG_KEYS = ["floating", "minimized", "alwaysOnTop", "workspace"];
+  function validRect(rect) {
+    return (
+      rect &&
+      typeof rect === "object" &&
+      !Array.isArray(rect) &&
+      ["x", "y", "w", "h"].every((key) => Number.isInteger(rect[key])) &&
+      rect.w >= 1 &&
+      rect.h >= 1
+    );
+  }
+  function updateWindow(id, updater) {
+    const wid = Number(id);
+    const index = snapshot.windows.findIndex((win) => win.id === wid);
+    if (index < 0) throw { code: "not-found", message: "unknown window" };
+    const next = snapshot.windows.slice();
+    next[index] = updater({ ...next[index] });
+    snapshot = { ...snapshot, windows: next };
+    notify();
+    return { ok: true };
+  }
+  function applyWindowFlags(id, flags) {
+    if (!flags || typeof flags !== "object" || Array.isArray(flags)) {
+      throw { code: "invalid-params", message: "flags must be an object" };
+    }
+    for (const key of Object.keys(flags)) {
+      if (!WINDOW_FLAG_KEYS.includes(key)) {
+        throw { code: "invalid-params", message: `unknown window flag ${key}` };
+      }
+    }
+    if ("floating" in flags && flags.floating !== null && !validRect(flags.floating)) {
+      throw { code: "invalid-params", message: "floating must be a rect or null" };
+    }
+    if ("minimized" in flags && typeof flags.minimized !== "boolean") {
+      throw { code: "invalid-params", message: "minimized must be boolean" };
+    }
+    if ("alwaysOnTop" in flags && typeof flags.alwaysOnTop !== "boolean") {
+      throw { code: "invalid-params", message: "alwaysOnTop must be boolean" };
+    }
+    if (
+      "workspace" in flags &&
+      flags.workspace !== null &&
+      !(Number.isInteger(flags.workspace) && flags.workspace >= 0)
+    ) {
+      throw { code: "invalid-params", message: "workspace must be a non-negative integer or null" };
+    }
+    return updateWindow(id, (win) => {
+      if ("floating" in flags) {
+        if (flags.floating === null) {
+          win.floating = null;
+        } else {
+          const rect = flags.floating;
+          win.floating = { x: rect.x, y: rect.y, w: rect.w, h: rect.h };
+          win.x = rect.x;
+          win.y = rect.y;
+          win.w = rect.w;
+          win.h = rect.h;
+        }
+      }
+      if ("minimized" in flags) win.minimized = flags.minimized;
+      if ("alwaysOnTop" in flags) win.alwaysOnTop = flags.alwaysOnTop;
+      if ("workspace" in flags) win.workspace = flags.workspace;
+      return win;
+    });
+  }
+  function moveWindow(id, x, y) {
+    if (!Number.isInteger(x) || !Number.isInteger(y)) {
+      throw { code: "invalid-params", message: "x and y must be integers" };
+    }
+    return updateWindow(id, (win) => {
+      win.floating = { x, y, w: win.w, h: win.h };
+      win.x = x;
+      win.y = y;
+      return win;
+    });
+  }
+  function resizeWindow(id, w, h) {
+    if (!Number.isInteger(w) || !Number.isInteger(h) || w < 1 || h < 1) {
+      throw { code: "invalid-params", message: "w and h must be >= 1" };
+    }
+    return updateWindow(id, (win) => {
+      win.floating = { x: win.x, y: win.y, w, h };
+      win.w = w;
+      win.h = h;
+      return win;
+    });
+  }
   const ready = Promise.resolve(snapshot);
   return {
     ready,
@@ -320,8 +426,27 @@ export function createMockWebdesk(options = {}) {
         notify();
         return { ok: true };
       },
-      async moveToWorkspace() {
+      async moveToWorkspace(id, workspace) {
+        const wid = Number(id);
+        if (snapshot.windows.some((w) => w.id === wid)) {
+          snapshot = {
+            ...snapshot,
+            windows: snapshot.windows.map((w) =>
+              w.id === wid ? { ...w, workspace: Number(workspace) } : w,
+            ),
+          };
+          notify();
+        }
         return { ok: true };
+      },
+      async setFlags(id, flags) {
+        return applyWindowFlags(id, flags);
+      },
+      async move(id, x, y) {
+        return moveWindow(id, Number(x), Number(y));
+      },
+      async resize(id, w, h) {
+        return resizeWindow(id, Number(w), Number(h));
       },
     },
     workspace: {

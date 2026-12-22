@@ -557,6 +557,9 @@ mod tests {
 
         let panel = m.surface("panel").expect("panel");
         assert!(panel.allows_method("windows.focus"));
+        assert!(panel.allows_method("windows.setFlags"));
+        assert!(panel.allows_method("windows.move"));
+        assert!(panel.allows_method("windows.resize"));
         assert!(panel.allows_method("workspace.activate"));
         assert!(panel.allows_method("template.command"));
         assert!(!panel.allows_method("surface.show"));

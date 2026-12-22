@@ -4,6 +4,9 @@
 
 ### Fixed
 
+- Provider change detection compares status/value/error instead of the polling
+  timestamp, so unchanged poll results no longer bump the provider generation
+  and the unit test is no longer timing-flaky.
 - CI workflow: use the existing `DeterminateSystems/nix-installer-action@v23`
   instead of a non-existent `@v31`, bump `actions/checkout`/`setup-node` to v7,
   and add a `devShells.host` shell so the host unit-test step has the GTK/WebKit
@@ -12,6 +15,27 @@
 
 ### Added
 
+- **Window management API (Phase 9)**:
+  - host/SDK `windows.setFlags` (`floating: {x,y,w,h}|null`, `minimized`,
+    `alwaysOnTop`, `workspace`), `windows.move(id,x,y)`, and
+    `windows.resize(id,w,h)`. Params are strictly validated (known keys, integer
+    ranges), the window must exist in `/api/windows`, and commands map to Misty
+    `/api/window/flags`. SDK mock supports them and updates snapshots.
+  - Reference Template policy commands `input.policy.set` (drag/resize
+    buttons+mods, click policy -> `Misty.setInputPolicy`) and
+    `window.rules.set` (validated array of <=64 rules -> `Misty.setWindowRules`),
+    persisted and published as `inputPolicy` / `windowRules` in template state;
+    saved policy is re-applied on Template load.
+  - Reference overlay window row now has a Float/Tile sample action using
+    `windows.setFlags`.
+  - Protocol/manifest/security docs updated; nested E2E adds a `windows-probe`
+    verifying capability denial, parameter validation, and missing-window
+    `not-found`; host unit tests cover payload validation and geometry helpers.
+- **Design philosophy update**: notifications, system tray, launcher, IME, and
+  settings GUIs are explicitly *not* WebDesk features; WebDesk provides the base
+  for borrowed external clients. Compositor window-management features (drag,
+  resize, float, workspace move, rules, keybindings) are code-customizable via
+  typed APIs and scripts; target users are Linux users who code.
 - Phase 8 device-matrix tooling: staged `MISTY_SCALE=1.25` and swaylock-allowlist
   NixOS generations are prepared on the reference device; fractional scale
   (1.25) and 2-output hotplug **and** hot-unplug were verified on the real DRM

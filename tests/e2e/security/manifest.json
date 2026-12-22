@@ -45,6 +45,16 @@
       "height": 36,
       "keyboard": "none",
       "capabilities": ["providers", "host.diagnostics"]
+    },
+    {
+      "id": "windows-probe",
+      "page": "windows.html",
+      "layer": "top",
+      "anchor": ["top", "left"],
+      "width": 240,
+      "height": 36,
+      "keyboard": "none",
+      "capabilities": ["windows"]
     }
   ]
 }

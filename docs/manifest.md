@@ -175,7 +175,7 @@ Capabilities map to prefixes of host methods in `protocol.md`:
 
 | Capability | Allowed method prefixes |
 |---|---|
-| `windows` | `windows.*` |
+| `windows` | `windows.*` — `focus`, `close`, `moveToWorkspace`, `setFlags`, `move`, `resize` (see `protocol.md` §4.2); enables per-window runtime window-management commands. Layout/rules/input-policy mutations remain Template policy commands (`template` capability). |
 | `workspace` | `workspace.*` |
 | `template` | `template.command`, `template.state` |
 | `apps` | `apps.*` |

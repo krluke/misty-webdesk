@@ -159,7 +159,28 @@ is listed in `docs/device-verification.md`.
 - [x] **PASS (automated)** — E2E/perf bridge ports avoid WebKit restricted ports
   (e.g. 4045/4190) that caused random load failures.
 
-## 10. Release checks
+## 10. Window management API (Phase 9)
+
+- [x] **PASS (unit)** — `windows.setFlags` payload validation: accepted fields
+  filtered, `floating: null` clear supported, unknown/ill-typed/bad-rect fields
+  rejected as `invalid-params`; `windows.move` / `windows.resize` geometry
+  payload builder resolves live windows and returns `not-found` for unknown ids.
+- [x] **PASS (automated E2E)** — capability `windows` allows the new methods,
+  while a surface without it receives `forbidden` for `windows.setFlags`,
+  `windows.move`, `windows.resize`; a windows-capable probe verifies
+  `invalid-params` for unknown/ill-typed parameters and `not-found` for a
+  missing window without crashing the host.
+- [x] **PASS (unit/E2E)** — Template policy commands validate/sanitize
+  `input.policy.set` (drag/resize button+mods, click policy) and
+  `window.rules.set` (array of ≤64 known-key rules), persist them, and republish
+  `inputPolicy` / `windowRules`; invalid payloads are ignored. SDK mock tests
+  cover `windows.setFlags` / `move` / `resize` / `moveToWorkspace` state
+  updates and rejection paths.
+- [ ] **PENDING (device, optional)** — exercise the new window operations from
+  the reference overlay with a live window on the real session (the API path is
+  covered by unit + nested E2E).
+
+## 11. Release checks
 
 - [x] host unit tests (12), SDK/layout tests (5), manifest check, Core template
   check, and full nested E2E/security script pass.

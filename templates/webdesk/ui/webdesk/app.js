@@ -374,16 +374,43 @@ function renderOverlay() {
       windowList.replaceChildren(
         ...windows.map((win) => {
           const meta = `${win.output || "?"} · ws ${win.workspace ?? "all"}`;
+          const isFloat = win.floating !== null && win.floating !== undefined;
           return el(
-            "button",
-            {
-              class: win.active ? "window-row active" : "window-row",
-              onclick: () => focusWindow(win.id),
-            },
+            "div",
+            { class: win.active ? "window-row active" : "window-row" },
             [
-              el("span", { class: "app", text: win.appId || "app" }),
-              el("span", { class: "title", text: win.title || `window ${win.id}` }),
-              el("span", { class: "meta", text: meta }),
+              el(
+                "button",
+                {
+                  class: "window-main",
+                  onclick: () => focusWindow(win.id),
+                },
+                [
+                  el("span", { class: "app", text: win.appId || "app" }),
+                  el("span", { class: "title", text: win.title || `window ${win.id}` }),
+                  el("span", { class: "meta", text: meta }),
+                ],
+              ),
+              el("button", {
+                class: "icon-btn",
+                text: isFloat ? "Tile" : "Float",
+                title: isFloat ? "Clear floating flag" : "Float window at current geometry",
+                onclick: () => {
+                  const patch = isFloat
+                    ? { floating: null }
+                    : {
+                        floating: {
+                          x: Number.isFinite(win.x) ? Math.round(win.x) : 0,
+                          y: Number.isFinite(win.y) ? Math.round(win.y) : 0,
+                          w: Number.isFinite(win.w) && win.w >= 1 ? Math.round(win.w) : 480,
+                          h: Number.isFinite(win.h) && win.h >= 1 ? Math.round(win.h) : 320,
+                        },
+                      };
+                  w.windows.setFlags(win.id, patch).catch((err) =>
+                    console.error("window flags failed", err),
+                  );
+                },
+              }),
             ],
           );
         }),

@@ -1,6 +1,6 @@
-# WebDesk Host Protocol (Design)
+# WebDesk Host Protocol
 
-> **Status: Design / Pre-prototype**
+> **Status: Prototype / Phase 9 implemented and device-verified**
 > This document defines the contract between `misty-webdesk`'s host process, the
 > injected web bootstrap, the TypeScript SDK, and the Misty bridge. Names and
 > payload shapes marked "provisional" may change before the first release.
@@ -112,6 +112,28 @@ interface WorkspaceState {
   used: number[];
 }
 
+// WindowInfo mirrors Misty's /api/windows entry (additive fields allowed):
+//   id, x, y, w, h, active, title, appId, pid, cmd, x11, maximized, fullscreen,
+//   hidden, output, hovered, minimized, alwaysOnTop, workspace (number|null),
+//   floating ({ x, y, w, h } | null)
+// `floating` is the native WM rect; tiled windows report null.
+interface WindowInfo {
+  id: number;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  active: boolean;
+  title: string;
+  appId: string;
+  output: string;
+  minimized: boolean;
+  alwaysOnTop: boolean;
+  workspace: number | null;
+  floating: { x: number; y: number; w: number; h: number } | null;
+  [key: string]: unknown;
+}
+
 interface TemplateStateEnvelope {
   template: string | null;
   revision: number;
@@ -187,11 +209,40 @@ allowlist from `webdesk.json` (see `manifest.md`). A missing capability returns
 |---|---|---|---|
 | `windows.focus` | `windows` | `{ id: number }` | `{ ok: true }` |
 | `windows.close` | `windows` | `{ id?: number }` | `{ ok: true }` |
+| `windows.moveToWorkspace` | `windows` | `{ id: number; workspace: number }` | `{ ok: true }` |
+| `windows.setFlags` | `windows` | `{ id: number; floating?: Rect \| null; minimized?: boolean; alwaysOnTop?: boolean; workspace?: number \| null }` | `{ ok: true }` |
+| `windows.move` | `windows` | `{ id: number; x: number; y: number }` | `{ ok: true }` |
+| `windows.resize` | `windows` | `{ id: number; w: number; h: number }` | `{ ok: true }` |
 | `workspace.activate` | `workspace` | `{ index: number }` | `{ ok: true }` |
 
-These map to existing Misty bridge endpoints (`/api/focus`, `/api/close`,
-`/api/workspace`). They are idempotent from the UI's point of view; the resulting
-state is reflected by a later snapshot/event.
+`Rect` is `{ x, y, w, h }` in physical-fractional logical pixels (same coordinates
+as `WindowInfo`). Rules:
+
+- All values must be integers: `x`/`y` within `-1_000_000..=1_000_000`, `w`/`h`
+  within `1..=32_768`, `workspace` a non-negative `u32` or `null`. Unknown keys
+  are rejected with `invalid-params`. `minimized`/`alwaysOnTop` must be booleans.
+- `windows.setFlags` maps directly to Misty `POST /api/window/flags`
+  (`floating: null` clears the floating state; omitted fields are preserved).
+- `windows.move` reads the window's current size and sets a floating rect at
+  `(x, y)`; `windows.resize` keeps the current position and sets the new size.
+  Explicit move/resize makes the window floating (it no longer follows tile
+  placement until `floating: null` is set).
+- `windows.setFlags` / `move` / `resize` verify that the window id currently
+  exists in `/api/windows` (`not-found` otherwise).
+- `windows.focus` / `close` / `moveToWorkspace` and `workspace.activate` map to
+  `/api/focus`, `/api/close`, `/api/window/flags` and `/api/workspace`. Results
+  are reflected by later snapshots (`state.reset`) and/or `/api/state`.
+
+The reference `webdesk` Template also handles policy commands via
+`template.command`: `layout.set` / `layout.cycle` / `layout.get` (layout policy),
+`input.policy.set` (drag/resize buttons+modifiers and click policy; applies
+`Misty.setInputPolicy`), and `window.rules.set` (declarative rules; applies
+`Misty.setWindowRules`). The Template publishes `layout`, `modes`, `inputPolicy`
+and `windowRules` in its template state, and validates/sanitizes command payloads
+before saving/applying them. Dragging/resizing floating windows is a Misty native
+input feature configured by `inputPolicy` (`dragButton`/`dragMods`,
+`resizeButton`/`resizeMods`); keybindings remain in `config.js`
+(`Misty.setKeybinds`).
 
 ### 4.3 Apps
 
@@ -216,6 +267,20 @@ Template validates the semantic payload and updates its state, then publishes a
 new state snapshot. The HTTP acknowledgement means "queued for the active
 Template", not "state already updated"; UI code waits for `template.state` with a
 new revision (or a typed SDK helper does this).
+
+The reference Template recognizes these policy events (all bounded/sanitized by
+the Template):
+
+| `name` | `payload` | Effect |
+|---|---|---|
+| `layout.set` | `{ mode?: "columns"\|"grid"\|"master"; gap?: number }` | layout policy; relayout |
+| `layout.cycle` | none | cycle layout mode; relayout |
+| `layout.get` | none | republish state |
+| `input.policy.set` | partial `InputPolicy` patch (`clickToFocus`, `raiseOnClick`, `blurOnBackgroundClick`, `focusNewWindows`, `dragButton`, `dragMods`, `resizeButton`, `resizeMods`) | merge/validate and call `Misty.setInputPolicy`; persisted |
+| `window.rules.set` | array of ≤64 window-rule objects (keys `appId`, `title`, `cmd`, `floating`, `workspace`, `alwaysOnTop`, `minimized`, `output`, `fullscreen`, `consumeCloseKeys`) | replace and call `Misty.setWindowRules`; persisted |
+
+Persisted policy is re-applied when the Template loads; invalid payloads are
+ignored (state is republished unchanged).
 
 ### 4.5 Stats, theme, providers, and surfaces
 
@@ -296,6 +361,9 @@ Limits (implemented in host unless marked Core):
   or invalid message shapes are dropped/logged without crashing the host.
 - Host must validate params before forwarding. Bridge 400/403/429 responses are
   mapped to the codes above; the page never sees raw bridge bodies.
+- Window-management params: integer coordinates within `±1_000_000`; window
+  sizes `1..=32_768`; unknown keys rejected (`invalid-params`); non-existent
+  windows return `not-found` for `windows.setFlags` / `move` / `resize`.
 - Pages receive the production CSP through WebKitGTK's header-like
   `default-content-security-policy` (`connect-src 'none'`, `frame-ancestors
   'none'`); see `security.md`.

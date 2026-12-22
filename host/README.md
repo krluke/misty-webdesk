@@ -22,10 +22,16 @@ The host is a normal Wayland client process owned by the user:
 - exposes host diagnostics (`host.info` / `host.diagnostics`): uptime, live
   surfaces, and WebKit content-process termination counters (crash/kill) so a
   restarted surface is observable
-- forwards capability-checked high-level commands (`windows.*` including
-  `moveToWorkspace`, `workspace.*`, `apps.*`, `template.command`,
-  `template.state`, `theme.*`, `surface.show/hide`) and replies asynchronously
-  to page Promises
+- forwards capability-checked high-level commands (`windows.focus/close/
+  moveToWorkspace/setFlags/move/resize`, `workspace.*`, `apps.*`,
+  `template.command`, `template.state`, `theme.*`, `surface.show/hide`,
+  `providers.*`, `host.diagnostics`) and replies asynchronously to page Promises;
+  window commands validate parameters and window existence before forwarding to
+  Misty `/api/window/flags`
+- window operations: `windows.setFlags` (floating rect or clear, minimized,
+  alwaysOnTop, workspace), `windows.move` / `windows.resize` (explicit floating
+  geometry using the window's current size/position), alongside existing focus /
+  close / workspace move; all are validated and rate-limited per surface
 - collects optional manifest `providers` (`file` or shell-free `command`, text or
   JSON, bounded interval/timeout/64 KiB output) on host threads and exposes
   read-only results only to surfaces with the `providers` capability

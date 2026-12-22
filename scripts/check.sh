@@ -24,6 +24,7 @@ node --check tests/e2e/bridge-proxy.mjs
 node --check tests/e2e/security/probe.js
 node --check tests/e2e/security/template.js
 node --check tests/e2e/security/providers.js
+node --check tests/e2e/security/windows.js
 bash -n scripts/e2e-host.sh scripts/perf-host.sh scripts/device-verify-webdesk.sh scripts/sync-sdk.sh
 node --test sdk/test.mjs tests/layout.test.mjs
 

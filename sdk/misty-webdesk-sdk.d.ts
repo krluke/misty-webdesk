@@ -24,6 +24,9 @@ export interface Webdesk extends WebdeskBootstrap {
     focus(id: number): Promise<unknown>;
     close(id?: number): Promise<unknown>;
     moveToWorkspace(id: number, workspace: number): Promise<unknown>;
+    setFlags(id: number, flags: WindowFlagsPatch): Promise<unknown>;
+    move(id: number, x: number, y: number): Promise<unknown>;
+    resize(id: number, w: number, h: number): Promise<unknown>;
   };
   workspace: { activate(index: number): Promise<unknown> };
   template: {
@@ -47,6 +50,20 @@ export interface Webdesk extends WebdeskBootstrap {
     snapshot(): Record<string, ProviderEntry>;
   };
   host: { info(): Promise<unknown>; diagnostics(): Promise<HostDiagnostics> };
+}
+
+export interface WindowRect {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+export interface WindowFlagsPatch {
+  floating?: WindowRect | null;
+  minimized?: boolean;
+  alwaysOnTop?: boolean;
+  workspace?: number | null;
 }
 
 export interface HostDiagnostics {

@@ -9,20 +9,18 @@ HTML / CSS / JavaScript / TypeScript で構築するためのプロジェクト�
 デスクトップの見た目・アニメーション・操作感を、Misty の宣言的なウィンドウ配置と
 レイアウト契約に結び付け、統一感のある computing environment を作ることを目的とします。
 
-> **Status: Phase 6 prototype / v0.1.0 real-device verified (eDP DRM)**
-> Phase 1 の Misty Core primitive、Rust `webdesk-host`、参照 `webdesk` Template、SDK/mock、
-> 縦切り検証、Phase 2 の TypeScript Template ビルド・ブラウザ mock + 自動リロード開発
-> サーバー・テーマ/モーショントークン・マルチ出力レイアウト・Nix flake パッケージと
-> `programs.mistyWebdesk` セッション監督、Phase 3 の host セキュリティ強化・自動 E2E・
-> 性能計測・実機検証スクリプト・リリース準備、Phase 4 の manifest 宣言型
-> **ユーザー定義プロバイダ**に加え、Phase 5 で header 相当の
-> `default-content-security-policy`、専用 WebKit profile data/cache、Canvas/WebGL2
-> 隔離ビュー実現性検証、Phase 6 で script dialog / 権限 / file chooser / print /
-> notification 拒否と設定硬化を追加しました。実機 eDP DRM セッションで WebDesk 起動、
-> デフォルト DMA-BUF、専用 WebKit profile、Overview/Esc、フォーカス復帰、レイアウト/
-> ワークスペース操作、fcitx5 + mozc 日本語入力、host 再起動監督、idle 性能を検証済みです
-> （結果は [device verification report](docs/device-verification-report.md)）。
-> 2 出力/hotplug と fractional scale の再ログイン検証は接続環境待ちです。
+> **Status: Phase 9 prototype / v0.1.1 real-device verified (eDP + HDMI DRM)**
+> Phase 1〜8 で、Rust `webdesk-host`、参照 `webdesk` Template、SDK/mock、TypeScript
+> Template ビルド、dev server、Nix flake / `programs.mistyWebdesk` セッション監督、
+> ユーザー定義プロバイダ、CSP / 専用 WebKit profile / WebKit 周辺拒否、
+> 自動 E2E / セキュリティ検査 / 性能計測、実機検証（DRM デフォルト DMA-BUF、
+> fractional scale 1.25、2 出力 hotplug/hot-unplug、fcitx5 + mozc、swaylock
+> ロック/解除、host 監督）を完了しました。
+> Phase 9 では **設計哲学を改定**し（通知・トレイ・設定 GUI は実装しない。外部
+> クライアントが動ける土台だけ提供する。Compositor 機能はコードでカスタマイズ可能に
+> する）、host/SDK に **ウィンドウ管理 API**（`windows.setFlags` / `windows.move` /
+> `windows.resize`）と、Template の入力ポリシー（ドラッグ/リサイズ結線）・ウィンドウ
+> ルール用コマンドを追加しました。
 >
 > Design docs: [host protocol](docs/protocol.md) /
 > [template manifest](docs/manifest.md) /
@@ -38,6 +36,7 @@ HTML / CSS / JavaScript / TypeScript で構築するためのプロジェクト�
 > [Phase 6 progress report](docs/phase6-report.md) /
 > [Phase 7 progress report](docs/phase7-report.md) /
 > [Phase 8 progress report](docs/phase8-report.md) /
+> [Phase 9 progress report](docs/phase9-report.md) /
 > [device verification procedure](docs/device-verification.md) /
 > [device verification report](docs/device-verification-report.md) /
 > [release notes v0.1.1](docs/release-notes-v0.1.1.md) /
@@ -117,18 +116,39 @@ Misty の本質的な強みは、ウィンドウの操作・配置・遷移を
   - `__misty_on_transition`
   - `__misty_on_decoration` / `__misty_on_style`
   - `Misty.setWindowRules` / `Misty.setWindowFlags` / `Misty.setWorkspace`
-- **Web UI 側**: 状態の可視化と高レベルな操作
-  - レイアウトモードの選択、ギャップやカラム設定の変更
-  - ワークスペース切り替え、ウィンドウのフォーカス・移動
+- **Web UI 側**: 状態の可視化と、コードで書かれた操作 UI
+  - レイアウトモードの選択、ギャップやカラム設定の変更（`template.command`）
+  - ワークスペース切り替え、ウィンドウのフォーカス・クローズ・ワークスペース移動
+  - フロート変換 / 矩形変更 / 最小化 / 常に前面（`windows.setFlags` / `move` / `resize`）
+  - 入力ポリシー（ドラッグ・リサイズのボタン/修飾キー）やウィンドウルールの変更
+    （Template コマンド経由で `Misty.setInputPolicy` / `Misty.setWindowRules` へ）
   - オーバービューやデスクトップ上のインタラクティブな UI
   - 美しいアニメーションとテーマの表現
 
-Web UI からの操作は Template の状態やポリシーを更新し、Misty の宣言的レイアウトが
-再計算される、という流れにします。
+Web UI からの操作は、ウィンドウ単位の実行状態を host 経由で Misty Core へ、
+レイアウトやルール・入力ポリシーを Template の状態やポリシーへ伝え、Misty の
+宣言的レイアウトやネイティブ WM が再計算される、という流れにします。
 
 ---
 
 ## 3. 基本アイデアと設計原則
+
+### 3.0 設計哲学（2026-12-22 改定）
+
+- **外部ソフトウェアを WebDesk が実装しない**: 通知、システムトレイ、ランチャー、
+  IME、端末、ブラウザ等は、ユーザーが別 Repository から借用する。WebDesk は
+  それらが動くための土台（layer-shell / xdg-shell / XWayland / ext-workspace /
+  D-Bus・portal 互換、`/ui/` 静的配信、bridge、provider、surface 定義）だけを用意する。
+  **通知センター・トレイ・設定 GUI は WebDesk の機能として作らない。**
+- **Compositor の機能はコードでカスタマイズ可能にする**: ドラッグ、リサイズ、
+  フロート変換、ワークスペース移動、ウィンドウルール、キーバインド、フォーカスは
+  Compositor の責務。Rust Core の状態機械・入力機構と、Template JS / WebDesk host /
+  SDK の型付き API を通じて、ユーザーコードから自由に制御・変更できるようにする。
+- **対象は Linux ユーザー（コーディング前提）**: ノーコード GUI 設定画面は目標に
+  しない。カスタマイズは JS/TS/HTML/CSS/Rust で行う前提で、TypeScript 型定義、
+  API 契約、サンプルコード、ドキュメント、テストを整える。
+- **参照 UI はサンプル**: 参照 Template のパネル / Overview / ランチャーは、設計の
+  実例であり、必須機能や製品 UI ではない。ユーザーは自由に置き換え・削除できる。
 
 ### 3.1 Web 技術をユーザー作成の中心に置く
 
@@ -461,17 +481,22 @@ Template が保持するポリシー状態を読み書きし、Misty の
 - Web UI のテーマやアニメーションと Misty 側の遷移設定を共通の設計で揃えられる
 - Web UI が落ちても、Misty のウィンドウ管理とキーバインドは継続できる
 
-### 6.3 レイアウトのインタラクティブ編集
+### 6.3 ウィンドウ管理・レイアウトのコードによるカスタマイズ
 
-WebDesk の特徴として、次のような操作を Web UI で提供できます。
+WebDesk の特徴として、次のような操作を Web UI / SDK や Template JS からコードで
+行えます（GUI 設定画面の実装は目標ではない）。
 
-- ワークスペースのサムネイル/一覧をクリックして切り替え
-- レイアウトモード（グリッド/カラム/フリー等）を切り替え
-- ギャップ、マージン、カラム数、マスター比率を GUI で変更
-- ウィンドウをワークスペースへ移動、フォーカス、フロート化
-- アプリごとの配置ルールを GUI で編集し、Template のルールへ反映
-- 時計・CPU・メモリ・ネットワークなどのウィジェットを配置・カスタマイズ
-- テーマ、色、角丸、フォント、モーショントークンを編集して即時プレビュー
+- ワークスペースのクリック/コードによる切り替え（`workspace.activate`）
+- レイアウトモード（グリッド/カラム/マスター等）とギャップの変更（`template.command`）
+- ウィンドウのフォーカス・クローズ・ワークスペース移動
+- ウィンドウのフロート化/解除、矩形変更、最小化、常に前面（`windows.setFlags` /
+  `windows.move` / `windows.resize`）
+- ドラッグ・リサイズのボタンや修飾キーの変更、入力ポリシーの変更
+  （Template の `input.policy.set` → `Misty.setInputPolicy`）
+- アプリごとの配置ルールを Template へ反映（`window.rules.set` → `Misty.setWindowRules`）
+- 時計・CPU・メモリ・ネットワークなどのウィジェットは `providers` や
+  `template.command` で自由に拡張
+- テーマ、色、角丸、フォント、モーショントークンは Theme API と CSS 変数で変更
 
 ---
 
@@ -924,13 +949,26 @@ MISTY_TEMPLATE_DIR=~/my-templates misty-compositor --template webdesk
 - file URL/data navigation/encrypted media/media stream/clipboard/自動 window を設定で無効化
 - geolocation 拒否・dialog・file chooser 試行を E2E probe で検証
 
+### Phase 9 — 哲学改定・ウィンドウ管理 API 公開（完了: 2026-12-22）
+
+- 設計哲学の明文化: 通知/トレイ/設定 GUI は実装せず、外部クライアント用の土台に徹する。
+  対象はコーディングする Linux ユーザー。
+- host/SDK に `windows.setFlags` / `windows.move` / `windows.resize` を追加
+  （capability `windows`、パラメータ検証、存在確認、既存 `/api/window/flags` へ変換）。
+- 参照 Template に `input.policy.set` / `window.rules.set` を追加し、
+  `Misty.setInputPolicy` / `Misty.setWindowRules` によるドラッグ/リサイズ結線・
+  ルールのコード制御と状態公開を実装。
+- SDK 型定義 / mock / 参照 UI のフロート切替サンプル、unit + nested E2E 検証を追加。
+
 ### 今後の発展（優先度順）
 
+- フロントエンド起点のドラッグ/リサイズ開始プリミティブ（Core の `Misty` / bridge
+  側の追加 API。Template 装飾の `__misty_on_decoration` から開始できるようにするか検討）
+- ウィンドウ操作のイベント転送（drag-drop / focus 等を Web UI へ直接配信）
 - ネイティブ D-Bus プロバイダ（現状は command provider で `busctl`/`gdbus` を利用可能）
 - オプションの隔離 WebGL リッチコンテンツ sample（基盤と実現性検証は完了）
 - 他 Compositor 向けアダプタの実現可能性を、必要性が実証された場合のみ検討
 - GPU 利用やレンダリング性能の改善（Misty 本体の性能方針と整合させる）
-- 2 出力/hotplug と fractional scale の実機再検証（eDP DRM/DMA-BUF/fcitx5 は検証済み）
 
 ---
 

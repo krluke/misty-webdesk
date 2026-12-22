@@ -159,6 +159,9 @@ async function main() {
   await probeCall("denied-stats", w, "stats.subscribe", { keys: ["cpu"] });
   await probeCall("denied-surface", w, "surface.show", { id: "probe" });
   await probeCall("denied-providers", w, "providers.list", {});
+  await probeCall("denied-windows-setflags", w, "windows.setFlags", { id: 1, floating: null });
+  await probeCall("denied-windows-move", w, "windows.move", { id: 1, x: 0, y: 0 });
+  await probeCall("denied-windows-resize", w, "windows.resize", { id: 1, w: 100, h: 100 });
   await probeCall("denied-unknown", w, "spawn", { cmd: "id" });
   await probeCall("denied-eval", w, "eval", { script: "1+1" });
   await probeCall("denied-raw", w, "/api/windows", {});

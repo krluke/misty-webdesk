@@ -35,6 +35,8 @@ const MAX_TEMPLATE_PAYLOAD: usize = 256 * 1024;
 const MAX_PROVIDER_BYTES: usize = 64 * 1024;
 const RATE_LIMIT_BURST: u32 = 30;
 const RATE_LIMIT_PER_SEC: f64 = 30.0;
+const MAX_WINDOW_COORD: i64 = 1_000_000;
+const MAX_WINDOW_SIZE: i64 = 32_768;
 
 #[derive(Debug, Clone)]
 struct HostError {
@@ -120,13 +122,25 @@ impl ProviderStore {
             Ok(value) => ("ok", value, None),
             Err(message) => ("error", Value::Null, Some(message)),
         };
-        let entry = provider_entry(spec, status, value, error, Some(now_unix_ms()));
+        let error_json = error
+            .clone()
+            .map(Value::String)
+            .unwrap_or(Value::Null);
         if let Ok(mut inner) = self.inner.lock() {
-            if inner.providers.get(&spec.id) != Some(&entry) {
-                inner.providers.insert(spec.id.clone(), entry);
-                inner.generation = inner.generation.wrapping_add(1);
-                return true;
+            if let Some(existing) = inner.providers.get(&spec.id) {
+                if existing.get("status").and_then(Value::as_str) == Some(status)
+                    && existing.get("value") == Some(&value)
+                    && existing.get("error") == Some(&error_json)
+                {
+                    return false;
+                }
             }
+            inner.providers.insert(
+                spec.id.clone(),
+                provider_entry(spec, status, value, error, Some(now_unix_ms())),
+            );
+            inner.generation = inner.generation.wrapping_add(1);
+            return true;
         }
         false
     }
@@ -683,6 +697,9 @@ fn is_known_method(method: &str) -> bool {
             | "windows.focus"
             | "windows.close"
             | "windows.moveToWorkspace"
+            | "windows.setFlags"
+            | "windows.move"
+            | "windows.resize"
             | "workspace.activate"
             | "apps.list"
             | "apps.launch"
@@ -1380,6 +1397,141 @@ fn param_str<'a>(params: &'a Value, key: &str) -> Result<&'a str, HostError> {
         .ok_or_else(|| HostError::new("invalid-params", format!("missing or invalid {key}")))
 }
 
+fn param_int_range(params: &Value, key: &str, min: i64, max: i64) -> Result<i64, HostError> {
+    let value = params
+        .get(key)
+        .and_then(Value::as_i64)
+        .ok_or_else(|| HostError::new("invalid-params", format!("missing or invalid {key}")))?;
+    if value < min || value > max {
+        return Err(HostError::new(
+            "invalid-params",
+            format!("{key} must be between {min} and {max}"),
+        ));
+    }
+    Ok(value)
+}
+
+fn param_bool(params: &Value, key: &str) -> Result<bool, HostError> {
+    params
+        .get(key)
+        .and_then(Value::as_bool)
+        .ok_or_else(|| HostError::new("invalid-params", format!("{key} must be a boolean")))
+}
+
+fn reject_unknown_params(params: &Value, allowed: &[&str], method: &str) -> Result<(), HostError> {
+    let Some(obj) = params.as_object() else {
+        return Err(HostError::new(
+            "invalid-params",
+            format!("{method} requires a JSON object"),
+        ));
+    };
+    for key in obj.keys() {
+        if !allowed.contains(&key.as_str()) {
+            return Err(HostError::new(
+                "invalid-params",
+                format!("{method}: unknown parameter {key:?}"),
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// Validate `windows.setFlags` params and build the `/api/window/flags` patch.
+fn window_flags_payload(params: &Value) -> Result<Value, HostError> {
+    reject_unknown_params(
+        params,
+        &["id", "floating", "minimized", "alwaysOnTop", "workspace"],
+        "windows.setFlags",
+    )?;
+    let id = param_u32(params, "id")?;
+    let mut out = serde_json::Map::new();
+    out.insert("id".into(), json!(id));
+    if let Some(floating) = params.get("floating") {
+        if floating.is_null() {
+            out.insert("floating".into(), Value::Null);
+        } else {
+            reject_unknown_params(floating, &["x", "y", "w", "h"], "windows.setFlags floating")?;
+            let x = param_int_range(floating, "x", -MAX_WINDOW_COORD, MAX_WINDOW_COORD)?;
+            let y = param_int_range(floating, "y", -MAX_WINDOW_COORD, MAX_WINDOW_COORD)?;
+            let w = param_int_range(floating, "w", 1, MAX_WINDOW_SIZE)?;
+            let h = param_int_range(floating, "h", 1, MAX_WINDOW_SIZE)?;
+            out.insert(
+                "floating".into(),
+                json!({ "x": x, "y": y, "w": w, "h": h }),
+            );
+        }
+    }
+    if params.get("minimized").is_some() {
+        out.insert("minimized".into(), json!(param_bool(params, "minimized")?));
+    }
+    if params.get("alwaysOnTop").is_some() {
+        out.insert("alwaysOnTop".into(), json!(param_bool(params, "alwaysOnTop")?));
+    }
+    if let Some(workspace) = params.get("workspace") {
+        if workspace.is_null() {
+            out.insert("workspace".into(), Value::Null);
+        } else {
+            let ws = workspace
+                .as_u64()
+                .and_then(|v| u32::try_from(v).ok())
+                .ok_or_else(|| {
+                    HostError::new(
+                        "invalid-params",
+                        "workspace must be a non-negative integer or null",
+                    )
+                })?;
+            out.insert("workspace".into(), json!(ws));
+        }
+    }
+    Ok(Value::Object(out))
+}
+
+fn find_window_geometry(windows: &Value, id: u32) -> Option<(i32, i32, u32, u32)> {
+    let list = windows.as_array()?;
+    for window in list {
+        if window.get("id").and_then(Value::as_u64) != Some(id as u64) {
+            continue;
+        }
+        let x = i32::try_from(window.get("x").and_then(Value::as_i64)?).ok()?;
+        let y = i32::try_from(window.get("y").and_then(Value::as_i64)?).ok()?;
+        let w = u32::try_from(window.get("w").and_then(Value::as_i64)?).ok()?;
+        let h = u32::try_from(window.get("h").and_then(Value::as_i64)?).ok()?;
+        if w == 0 || h == 0 {
+            return None;
+        }
+        return Some((x, y, w, h));
+    }
+    None
+}
+
+fn window_move_payload(
+    windows: &Value,
+    id: u32,
+    x: i64,
+    y: i64,
+) -> Result<Value, HostError> {
+    let (_, _, w, h) = find_window_geometry(windows, id)
+        .ok_or_else(|| HostError::new("not-found", format!("unknown window {id}")))?;
+    Ok(json!({
+        "id": id,
+        "floating": { "x": x, "y": y, "w": w, "h": h },
+    }))
+}
+
+fn window_resize_payload(
+    windows: &Value,
+    id: u32,
+    w: i64,
+    h: i64,
+) -> Result<Value, HostError> {
+    let (x, y, _, _) = find_window_geometry(windows, id)
+        .ok_or_else(|| HostError::new("not-found", format!("unknown window {id}")))?;
+    Ok(json!({
+        "id": id,
+        "floating": { "x": x, "y": y, "w": w, "h": h },
+    }))
+}
+
 fn execute_bridge_command(
     client: &BridgeClient,
     method: &str,
@@ -1409,6 +1561,39 @@ fn execute_bridge_command(
                 "/api/window/flags",
                 &json!({ "id": id, "workspace": workspace }),
             )?;
+            Ok(json!({ "ok": true }))
+        }
+        "windows.setFlags" => {
+            let payload = window_flags_payload(params)?;
+            let id = param_u32(params, "id")?;
+            let windows = client.get_json("/api/windows")?;
+            if find_window_geometry(&windows, id).is_none() {
+                return Err(HostError::new(
+                    "not-found",
+                    format!("unknown window {id}"),
+                ));
+            }
+            client.post_json("/api/window/flags", &payload)?;
+            Ok(json!({ "ok": true }))
+        }
+        "windows.move" => {
+            reject_unknown_params(params, &["id", "x", "y"], "windows.move")?;
+            let id = param_u32(params, "id")?;
+            let x = param_int_range(params, "x", -MAX_WINDOW_COORD, MAX_WINDOW_COORD)?;
+            let y = param_int_range(params, "y", -MAX_WINDOW_COORD, MAX_WINDOW_COORD)?;
+            let windows = client.get_json("/api/windows")?;
+            let payload = window_move_payload(&windows, id, x, y)?;
+            client.post_json("/api/window/flags", &payload)?;
+            Ok(json!({ "ok": true }))
+        }
+        "windows.resize" => {
+            reject_unknown_params(params, &["id", "w", "h"], "windows.resize")?;
+            let id = param_u32(params, "id")?;
+            let w = param_int_range(params, "w", 1, MAX_WINDOW_SIZE)?;
+            let h = param_int_range(params, "h", 1, MAX_WINDOW_SIZE)?;
+            let windows = client.get_json("/api/windows")?;
+            let payload = window_resize_payload(&windows, id, w, h)?;
+            client.post_json("/api/window/flags", &payload)?;
             Ok(json!({ "ok": true }))
         }
         "workspace.activate" => {
@@ -1789,8 +1974,9 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::{
-        execute_provider, is_known_method, navigation_allowed, parse_provider_output,
-        ProviderStore, RateLimit,
+        execute_provider, find_window_geometry, is_known_method, navigation_allowed,
+        parse_provider_output, window_flags_payload, window_move_payload,
+        window_resize_payload, ProviderStore, RateLimit,
     };
     use crate::manifest::{ProviderFormat, ProviderKind, ProviderSpec};
     use std::time::{Duration, Instant};
@@ -1920,6 +2106,82 @@ mod tests {
     }
 
     #[test]
+    fn window_flags_payload_validates_and_filters_fields() {
+        let payload = window_flags_payload(&serde_json::json!({
+            "id": 7,
+            "floating": { "x": 10, "y": 20, "w": 300, "h": 200 },
+            "minimized": true,
+            "alwaysOnTop": false,
+            "workspace": null
+        }))
+        .expect("valid patch");
+        assert_eq!(
+            payload,
+            serde_json::json!({
+                "id": 7,
+                "floating": { "x": 10, "y": 20, "w": 300, "h": 200 },
+                "minimized": true,
+                "alwaysOnTop": false,
+                "workspace": null
+            })
+        );
+        assert_eq!(
+            window_flags_payload(&serde_json::json!({ "id": 7, "floating": null }))
+                .expect("clear floating"),
+            serde_json::json!({ "id": 7, "floating": null })
+        );
+        assert_eq!(
+            window_flags_payload(&serde_json::json!({ "id": 7, "workspace": 3 }))
+                .expect("workspace patch"),
+            serde_json::json!({ "id": 7, "workspace": 3 })
+        );
+        for bad in [
+            serde_json::json!({ "id": 7, "floating": { "x": 0, "y": 0, "w": 0, "h": 10 } }),
+            serde_json::json!({ "id": 7, "floating": true }),
+            serde_json::json!({ "id": 7, "bogus": 1 }),
+            serde_json::json!({ "id": 7, "workspace": -1 }),
+            serde_json::json!({ "id": 7, "minimized": "yes" }),
+            serde_json::json!({ "id": 7, "floating": { "x": 0, "y": 0, "w": 10, "h": 10, "z": 1 } }),
+            serde_json::json!([]),
+        ] {
+            let err = window_flags_payload(&bad).expect_err("must reject invalid flags");
+            assert_eq!(err.code, "invalid-params", "{bad}");
+        }
+    }
+
+    #[test]
+    fn window_geometry_helpers_resolve_move_and_resize() {
+        let windows = serde_json::json!([
+            { "id": 1, "x": 10, "y": 20, "w": 300, "h": 200 },
+            { "id": 2, "x": -5, "y": -6, "w": 400, "h": 300 }
+        ]);
+        assert_eq!(find_window_geometry(&windows, 1), Some((10, 20, 300, 200)));
+        assert_eq!(
+            find_window_geometry(&windows, 2),
+            Some((-5, -6, 400, 300))
+        );
+        assert_eq!(find_window_geometry(&windows, 3), None);
+        assert_eq!(
+            window_move_payload(&windows, 1, 40, 60).expect("move payload"),
+            serde_json::json!({
+                "id": 1,
+                "floating": { "x": 40, "y": 60, "w": 300, "h": 200 }
+            })
+        );
+        assert_eq!(
+            window_resize_payload(&windows, 1, 640, 360).expect("resize payload"),
+            serde_json::json!({
+                "id": 1,
+                "floating": { "x": 10, "y": 20, "w": 640, "h": 360 }
+            })
+        );
+        let err = window_move_payload(&windows, 9, 0, 0).expect_err("unknown window");
+        assert_eq!(err.code, "not-found");
+        let err = window_resize_payload(&windows, 9, 100, 100).expect_err("unknown window");
+        assert_eq!(err.code, "not-found");
+    }
+
+    #[test]
     fn bridge_config_debug_redacts_token() {
         let cfg = crate::bridge::BridgeConfig {
             base: "http://127.0.0.1:3939".into(),
@@ -1939,6 +2201,9 @@ mod tests {
             "windows.focus",
             "windows.close",
             "windows.moveToWorkspace",
+            "windows.setFlags",
+            "windows.move",
+            "windows.resize",
             "workspace.activate",
             "apps.launch",
             "template.command",

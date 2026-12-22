@@ -132,8 +132,19 @@ Content Security Policy:
   - arbitrary `spawn` / shell command execution
   - `/api/eval` or JS evaluation in the compositor
   - generic HTTP proxy or raw bridge path forwarding
-  - arbitrary `window.configure` / coordinate-setting APIs
+  - generic `POST /api/configure` / arbitrary compositor configuration APIs
   - filesystem read/write or environment inspection
+- **Window management commands** (`windows.focus`, `close`, `moveToWorkspace`,
+  `setFlags`, `move`, `resize`) are capability-gated (`windows`), strictly
+  validated (allowed keys only; integer coordinates within ±1,000,000; sizes
+  1..=32,768; booleans/workspaces typed), and require the window to exist for
+  `setFlags`/`move`/`resize` (`not-found` otherwise). They map to Misty's
+  validated `/api/focus`, `/api/close` and `/api/window/flags` endpoints.
+  Layout, window rules, input policy (drag/resize bindings), and keybinds are
+  Template policy: the Web UI changes them only through `template.command`
+  handled and sanitized by the Template's `config.js` (e.g. `Misty.setWindowRules`,
+  `Misty.setInputPolicy`, `Misty.setKeybinds`). Dragging/resizing mechanics stay
+  in Misty Core; the Template configures bindings rather than injecting input.
 - `apps.launch` accepts only `.desktop` IDs resolved by Misty's existing
   `/api/launch` path. Raw commands are a developer-only feature, if ever added.
 - **User-defined providers** (`providers` array in the manifest) are trusted

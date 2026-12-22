@@ -6,13 +6,16 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const plain = (value) => JSON.parse(JSON.stringify(value));
 const layoutCode = fs.readFileSync(path.join(ROOT, "templates/webdesk/lib/layout.js"), "utf8");
 
-function makeContext() {
+function makeContext(initialState = null) {
   const events = new Map();
   let published = null;
   let saved = null;
   let relayoutCalls = 0;
+  const inputPolicies = [];
+  const windowRuleCalls = [];
   const layout = {
     columns(windows, out, opts = {}) {
       const gap = opts.gap ?? 0;
@@ -38,7 +41,7 @@ function makeContext() {
   };
   const Misty = {
     layout,
-    loadState: () => null,
+    loadState: () => initialState,
     saveState: (s) => {
       saved = s;
       return true;
@@ -49,6 +52,14 @@ function makeContext() {
     },
     relayout: () => {
       relayoutCalls++;
+      return true;
+    },
+    setInputPolicy: (policy) => {
+      inputPolicies.push(JSON.parse(JSON.stringify(policy)));
+      return true;
+    },
+    setWindowRules: (rules) => {
+      windowRuleCalls.push(JSON.parse(JSON.stringify(rules)));
       return true;
     },
     on: (type, cb) => {
@@ -64,7 +75,7 @@ function makeContext() {
   return {
     context,
     emit: (type, ev) => (events.get(type) || []).forEach((cb) => cb(ev)),
-    state: () => ({ published, saved, relayoutCalls }),
+    state: () => ({ published, saved, relayoutCalls, inputPolicies, windowRuleCalls }),
   };
 }
 
@@ -112,4 +123,71 @@ test("template layout events update persisted state and request relayout", () =>
   const placements = context.__misty_on_layout(windows, out[0], out);
   assert.equal(placements.length, 2);
   assert.ok(placements.every((p) => p.output === "eDP-1"));
+});
+
+test("template publishes default input policy and applies saved policy on load", () => {
+  const fresh = makeContext();
+  assert.equal(fresh.state().published.inputPolicy.dragButton, "left");
+  assert.deepEqual(plain(fresh.state().published.inputPolicy.dragMods), ["ctrl", "alt"]);
+  assert.equal(fresh.state().inputPolicies.length, 1);
+  assert.deepEqual(
+    plain(fresh.state().inputPolicies[0]),
+    plain(fresh.state().published.inputPolicy),
+  );
+
+  const restored = makeContext({
+    mode: "master",
+    gap: 18,
+    inputPolicy: {
+      clickToFocus: false,
+      dragButton: "right",
+      dragMods: ["logo"],
+      resizeButton: 49,
+      resizeMods: ["ctrl", "bogus", "ctrl", "alt"],
+    },
+    windowRules: [{ appId: "foot", floating: true }],
+  });
+  assert.equal(restored.state().published.layout.mode, "master");
+  assert.equal(restored.state().published.inputPolicy.clickToFocus, false);
+  assert.equal(restored.state().published.inputPolicy.dragButton, "right");
+  assert.deepEqual(plain(restored.state().published.inputPolicy.dragMods), ["logo"]);
+  assert.equal(restored.state().published.inputPolicy.resizeButton, 49);
+  assert.deepEqual(plain(restored.state().published.inputPolicy.resizeMods), ["ctrl", "alt"]);
+  assert.equal(restored.state().windowRuleCalls.length, 1);
+  assert.deepEqual(plain(restored.state().windowRuleCalls[0]), [{ appId: "foot", floating: true }]);
+});
+
+test("template input policy and window rule events validate and publish state", () => {
+  const { emit, state } = makeContext();
+  emit("template-event", {
+    name: "input.policy.set",
+    payload: { dragButton: "right", dragMods: ["logo"], clickToFocus: false, unknown: 1, resizeButton: "bogus" },
+  });
+  assert.equal(state().published.inputPolicy.clickToFocus, false);
+  assert.equal(state().published.inputPolicy.dragButton, "right");
+  assert.deepEqual(plain(state().published.inputPolicy.dragMods), ["logo"]);
+  assert.equal(state().published.inputPolicy.resizeButton, "right");
+  assert.equal(state().inputPolicies.length, 2);
+  assert.equal(state().saved.inputPolicy.dragButton, "right");
+
+  emit("template-event", {
+    name: "window.rules.set",
+    payload: [
+      { appId: "pavucontrol", floating: true, alwaysOnTop: true },
+      { title: "Picture-in-Picture", floating: { x: 40, y: 40, w: 480, h: 270 } },
+    ],
+  });
+  assert.equal(state().published.windowRules.length, 2);
+  assert.equal(state().windowRuleCalls.length, 1);
+  assert.equal(state().windowRuleCalls[0][0].appId, "pavucontrol");
+  assert.equal(state().saved.windowRules.length, 2);
+  emit("template-event", { name: "window.rules.set", payload: "not-an-array" });
+  assert.equal(state().windowRuleCalls.length, 1);
+
+  // Invalid rules payload (unknown key / non-array) keeps previous rules.
+  emit("template-event", { name: "window.rules.set", payload: [{ appId: "x", bogus: true }] });
+  assert.equal(state().published.windowRules.length, 2);
+  assert.equal(state().windowRuleCalls.length, 1);
+  emit("template-event", { name: "window.rules.set", payload: "not-an-array" });
+  assert.equal(state().windowRuleCalls.length, 1);
 });

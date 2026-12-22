@@ -57,3 +57,50 @@ test("host diagnostics are available through SDK and mock", async () => {
   const info = await w.host.info();
   assert.equal(info.diagnostics.totalWebProcessTerminations, 0);
 });
+
+test("window management commands update mock window flags and geometry", async () => {
+  const w = createMockWebdesk({ surface: "overlay" });
+  await w.ready;
+  const updates = [];
+  const off = w.onState((s) => updates.push(s));
+
+  await w.windows.setFlags(1, {
+    floating: { x: 100, y: 120, w: 500, h: 300 },
+    alwaysOnTop: true,
+  });
+  let win = w.snapshot().windows.find((entry) => entry.id === 1);
+  assert.deepEqual(win.floating, { x: 100, y: 120, w: 500, h: 300 });
+  assert.equal(win.x, 100);
+  assert.equal(win.y, 120);
+  assert.equal(win.w, 500);
+  assert.equal(win.h, 300);
+  assert.equal(win.alwaysOnTop, true);
+
+  await w.windows.move(1, 40, 50);
+  win = w.snapshot().windows.find((entry) => entry.id === 1);
+  assert.deepEqual(win.floating, { x: 40, y: 50, w: 500, h: 300 });
+  assert.equal(win.x, 40);
+  assert.equal(win.y, 50);
+
+  await w.windows.resize(1, 640, 360);
+  win = w.snapshot().windows.find((entry) => entry.id === 1);
+  assert.deepEqual(win.floating, { x: 40, y: 50, w: 640, h: 360 });
+  assert.equal(win.w, 640);
+  assert.equal(win.h, 360);
+
+  await w.windows.setFlags(1, { floating: null, minimized: true });
+  win = w.snapshot().windows.find((entry) => entry.id === 1);
+  assert.equal(win.floating, null);
+  assert.equal(win.minimized, true);
+
+  await w.windows.moveToWorkspace(1, 3);
+  win = w.snapshot().windows.find((entry) => entry.id === 1);
+  assert.equal(win.workspace, 3);
+
+  await assert.rejects(() => w.windows.setFlags(1, { bogus: true }));
+  await assert.rejects(() => w.windows.setFlags(1, { floating: { x: 0, y: 0, w: 0, h: 10 } }));
+  await assert.rejects(() => w.windows.move(999, 0, 0));
+  await assert.rejects(() => w.windows.resize(1, 0, 10));
+  assert.ok(updates.length >= 5);
+  off();
+});
