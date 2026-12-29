@@ -205,6 +205,13 @@ function applyVisualContext(snapshot) {
   }
   const reduced = !!(snapshot && snapshot.motion && snapshot.motion.reducedMotion);
   document.documentElement.classList.toggle("reduce-motion", reduced);
+  const rawQuality =
+    snapshot &&
+    snapshot.template &&
+    snapshot.template.state &&
+    snapshot.template.state.quality;
+  const quality = ["full", "balanced", "minimal"].includes(rawQuality) ? rawQuality : "full";
+  document.documentElement.dataset.quality = quality;
 }
 
 function applyWorkspaceTheme(index) {

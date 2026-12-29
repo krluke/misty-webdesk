@@ -5,6 +5,8 @@
 // (drag/resize bindings), and declarative window rules. The Web UI sends
 // high-level template events only.
 const MODES = ["columns", "grid", "master"];
+const QUALITIES = ["full", "balanced", "minimal"];
+const DEFAULT_QUALITY = "full";
 const DEFAULT_STATE = { mode: "columns", gap: 12 };
 const DEFAULT_INPUT_POLICY = {
     clickToFocus: true,
@@ -31,6 +33,15 @@ const RULE_KEYS = [
     "consumeCloseKeys",
 ];
 const MAX_WINDOW_RULES = 64;
+function parseQuality(raw) {
+    const value = raw && typeof raw === "object" && !Array.isArray(raw)
+        ? raw.quality
+        : raw;
+    if (typeof value === "string" && QUALITIES.includes(value)) {
+        return value;
+    }
+    return null;
+}
 function sanitizeLayout(raw) {
     const out = { mode: DEFAULT_STATE.mode, gap: DEFAULT_STATE.gap };
     if (raw && typeof raw === "object") {
@@ -134,6 +145,7 @@ let state = {
     gap: initialLayout.gap,
     inputPolicy: sanitizeInputPolicy(loadedObj.inputPolicy, DEFAULT_INPUT_POLICY),
     windowRules: initialRules ?? [],
+    quality: parseQuality(loadedObj.quality) ?? DEFAULT_QUALITY,
 };
 function publish() {
     Misty.publishTemplateState({
@@ -145,6 +157,7 @@ function publish() {
             resizeMods: state.inputPolicy.resizeMods.slice(),
         },
         windowRules: state.windowRules.map((rule) => ({ ...rule })),
+        quality: state.quality,
     });
 }
 // ---------------------------------------------------------------------------
@@ -325,6 +338,14 @@ Misty.on("template-event", (ev) => {
         if (rules !== null) {
             state.windowRules = rules;
             Misty.setWindowRules(rules);
+            Misty.saveState(state);
+        }
+        publish();
+    }
+    else if (ev.name === "ui.quality.set") {
+        const quality = parseQuality(ev.payload);
+        if (quality !== null) {
+            state.quality = quality;
             Misty.saveState(state);
         }
         publish();

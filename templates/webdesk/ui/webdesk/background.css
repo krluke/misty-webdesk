@@ -207,6 +207,19 @@ html.reduce-motion .hud-title.pop,
 html.reduce-motion .hud-pulse.flash {
   animation: none !important;
 }
+html[data-quality="minimal"] .sweep.play,
+html[data-quality="minimal"] .hud-title.pop,
+html[data-quality="minimal"] .hud-pulse.flash {
+  animation: none !important;
+}
+html[data-quality="minimal"] .palette,
+html[data-quality="minimal"] .palette .mark,
+html[data-quality="minimal"] .palette .halo,
+html[data-quality="minimal"] .hud,
+html[data-quality="minimal"] .hud-index,
+html[data-quality="minimal"] .hud-pulse {
+  transition: none !important;
+}
 @media (prefers-reduced-motion: reduce) {
   .palette, .palette .mark, .palette .halo { transition-duration: 1ms !important; }
   .sweep.play, .hud-title.pop, .hud-pulse.flash { animation: none !important; }

@@ -63,6 +63,36 @@ html.reduce-motion *::after {
   scroll-behavior: auto !important;
 }
 
+/* Visual quality tiers (template command: ui.quality.set) */
+html[data-quality="balanced"] .overlay,
+html[data-quality="balanced"] .card {
+  backdrop-filter: none;
+}
+html[data-quality="balanced"] .ov-aura {
+  animation: none;
+  opacity: 0.36;
+}
+html[data-quality="minimal"] .overlay {
+  backdrop-filter: none;
+  background:
+    radial-gradient(circle at 12% 8%, rgba(50, 110, 200, 0.16), transparent 40%),
+    linear-gradient(150deg, rgba(7, 12, 24, 0.97), rgba(4, 8, 16, 0.99));
+}
+html[data-quality="minimal"] .card {
+  backdrop-filter: none;
+  box-shadow: none;
+}
+html[data-quality="minimal"] .ov-aura {
+  display: none;
+}
+html[data-quality="minimal"] *,
+html[data-quality="minimal"] *::before,
+html[data-quality="minimal"] *::after {
+  animation: none !important;
+  transition: none !important;
+  scroll-behavior: auto !important;
+}
+
 /* ==========================================================================
    Panel (40px layer-shell surface)
    ========================================================================== */

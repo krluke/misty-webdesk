@@ -487,6 +487,20 @@ export function createMockWebdesk(options = {}) {
           }
         }
         if (name === "workspace.sync") return { ok: true };
+        if (name === "ui.quality.set") {
+          const quality =
+            payload && typeof payload === "object" ? payload.quality : payload;
+          const next = ["full", "balanced", "minimal"].includes(quality) ? quality : "full";
+          snapshot = {
+            ...snapshot,
+            template: {
+              ...snapshot.template,
+              state: { ...snapshot.template.state, quality: next },
+            },
+          };
+          notify();
+          return { ok: true };
+        }
         return { accepted: true };
       },
       async state() {

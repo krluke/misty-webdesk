@@ -191,3 +191,17 @@ test("template input policy and window rule events validate and publish state", 
   emit("template-event", { name: "window.rules.set", payload: "not-an-array" });
   assert.equal(state().windowRuleCalls.length, 1);
 });
+
+test("template quality tier event validates, persists and publishes", () => {
+  const { emit, state } = makeContext();
+  assert.equal(state().published.quality, "full");
+  emit("template-event", { name: "ui.quality.set", payload: "balanced" });
+  assert.equal(state().published.quality, "balanced");
+  assert.equal(state().saved.quality, "balanced");
+  emit("template-event", { name: "ui.quality.set", payload: { quality: "minimal" } });
+  assert.equal(state().published.quality, "minimal");
+  emit("template-event", { name: "ui.quality.set", payload: "ultra" });
+  assert.equal(state().published.quality, "minimal");
+  const restored = makeContext({ quality: "balanced" });
+  assert.equal(restored.state().published.quality, "balanced");
+});

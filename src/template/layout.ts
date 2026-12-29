@@ -5,6 +5,7 @@
 // high-level template events only.
 
 type LayoutMode = "columns" | "grid" | "master";
+type VisualQuality = "full" | "balanced" | "minimal";
 
 interface LayoutState {
   mode: LayoutMode;
@@ -37,9 +38,12 @@ interface PersistedState {
   gap: number;
   inputPolicy: InputPolicy;
   windowRules: WindowRule[];
+  quality: VisualQuality;
 }
 
 const MODES: LayoutMode[] = ["columns", "grid", "master"];
+const QUALITIES: VisualQuality[] = ["full", "balanced", "minimal"];
+const DEFAULT_QUALITY: VisualQuality = "full";
 const DEFAULT_STATE: LayoutState = { mode: "columns", gap: 12 };
 
 const DEFAULT_INPUT_POLICY: InputPolicy = {
@@ -68,6 +72,17 @@ const RULE_KEYS = [
   "consumeCloseKeys",
 ];
 const MAX_WINDOW_RULES = 64;
+
+function parseQuality(raw: unknown): VisualQuality | null {
+  const value =
+    raw && typeof raw === "object" && !Array.isArray(raw)
+      ? (raw as Record<string, unknown>).quality
+      : raw;
+  if (typeof value === "string" && (QUALITIES as string[]).includes(value)) {
+    return value as VisualQuality;
+  }
+  return null;
+}
 
 function sanitizeLayout(raw: unknown): LayoutState {
   const out: LayoutState = { mode: DEFAULT_STATE.mode, gap: DEFAULT_STATE.gap };
@@ -173,6 +188,7 @@ let state: PersistedState = {
   gap: initialLayout.gap,
   inputPolicy: sanitizeInputPolicy(loadedObj.inputPolicy, DEFAULT_INPUT_POLICY),
   windowRules: initialRules ?? [],
+  quality: parseQuality(loadedObj.quality) ?? DEFAULT_QUALITY,
 };
 
 function publish(): void {
@@ -185,6 +201,7 @@ function publish(): void {
       resizeMods: state.inputPolicy.resizeMods.slice(),
     },
     windowRules: state.windowRules.map((rule) => ({ ...rule })),
+    quality: state.quality,
   });
 }
 
@@ -366,6 +383,13 @@ Misty.on("template-event", (ev) => {
     if (rules !== null) {
       state.windowRules = rules;
       Misty.setWindowRules(rules);
+      Misty.saveState(state);
+    }
+    publish();
+  } else if (ev.name === "ui.quality.set") {
+    const quality = parseQuality(ev.payload);
+    if (quality !== null) {
+      state.quality = quality;
       Misty.saveState(state);
     }
     publish();

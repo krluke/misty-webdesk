@@ -280,6 +280,7 @@ the Template):
 | `layout.get` | none | republish state |
 | `input.policy.set` | partial `InputPolicy` patch (`clickToFocus`, `raiseOnClick`, `blurOnBackgroundClick`, `focusNewWindows`, `dragButton`, `dragMods`, `resizeButton`, `resizeMods`) | merge/validate and call `Misty.setInputPolicy`; persisted |
 | `window.rules.set` | array of ≤64 window-rule objects (keys `appId`, `title`, `cmd`, `floating`, `workspace`, `alwaysOnTop`, `minimized`, `output`, `fullscreen`, `consumeCloseKeys`) | replace and call `Misty.setWindowRules`; persisted |
+| `ui.quality.set` | `"full" \| "balanced" \| "minimal"` (or `{ quality }`) | select WebDesk CSS effect quality; persisted and published as `quality` |
 
 Persisted policy is re-applied when the Template loads; invalid payloads are
 ignored (state is republished unchanged).

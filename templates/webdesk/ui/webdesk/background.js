@@ -88,6 +88,15 @@ function apply(snapshot) {
     lastReduced = reduced;
     document.documentElement.classList.toggle("reduce-motion", reduced);
   }
+  const rawQuality =
+    snapshot &&
+    snapshot.template &&
+    snapshot.template.state &&
+    snapshot.template.state.quality;
+  const quality = ["full", "balanced", "minimal"].includes(rawQuality) ? rawQuality : "full";
+  if (document.documentElement.dataset.quality !== quality) {
+    document.documentElement.dataset.quality = quality;
+  }
 
   if (active !== currentWs) {
     const previous = currentWs;
