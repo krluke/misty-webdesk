@@ -283,6 +283,27 @@ impl Mirror {
         }
     }
 
+    /// Small state summary used by native (non-WebKit) background surfaces:
+    /// `(generation, active workspace, window count, active window title)`.
+    pub fn background_status(&self) -> (u64, u32, usize, Option<String>) {
+        let Ok(g) = self.inner.lock() else {
+            return (0, 0, 0, None);
+        };
+        let workspace = g
+            .state
+            .get("workspace")
+            .and_then(Value::as_u64)
+            .unwrap_or(0) as u32;
+        let windows = g.windows.as_array().map(Vec::as_slice).unwrap_or(&[]);
+        let active_title = windows
+            .iter()
+            .find(|w| w.get("active").and_then(Value::as_bool) == Some(true))
+            .and_then(|w| w.get("title").and_then(Value::as_str))
+            .filter(|t| !t.is_empty())
+            .map(str::to_string);
+        (g.generation, workspace, windows.len(), active_title)
+    }
+
     pub fn set_connected(&self, connected: bool, error: Option<String>) {
         if let Ok(mut g) = self.inner.lock() {
             let changed = g.connected != connected;

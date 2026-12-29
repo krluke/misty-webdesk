@@ -9,8 +9,9 @@ The host is a normal Wayland client process owned by the user:
   its environment before WebKit helper processes can inherit it
 - loads the active Template's `ui/webdesk/webdesk.json` through Misty's `/ui/`
   static server (or `--manifest <path-or-url>`)
-- creates one layer-shell `GtkApplicationWindow` + `WebKitWebView` per declared
-  surface and matching output
+- creates one layer-shell `GtkApplicationWindow` per declared surface; WebKit
+  surfaces host a `WebKitWebView`, while `"engine": "native"` background
+  surfaces draw directly with GTK/Cairo (no WebKit content process) and matching output
 - injects the `<host>/src/bootstrap.js` RPC bootstrap (no bridge token is
   exposed) and applies a production CSP through WebKitGTK's header-like
   `default-content-security-policy` property

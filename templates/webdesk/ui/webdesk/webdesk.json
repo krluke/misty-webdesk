@@ -13,10 +13,88 @@
     {
       "id": "background",
       "page": "background.html",
+      "engine": "native",
       "layer": "background",
       "anchor": ["top", "bottom", "left", "right"],
       "keyboard": "none",
-      "capabilities": []
+      "capabilities": [],
+      "nativeBackground": {
+        "hud": true,
+        "transitionMs": 900,
+        "word": "WEB DESK",
+        "palettes": [
+          {
+            "name": "Core",
+            "accent": "#6fb6ff",
+            "accent2": "#67f0d0",
+            "base": "#071529",
+            "deep": "#020711"
+          },
+          {
+            "name": "Code",
+            "accent": "#a78bfa",
+            "accent2": "#60a5fa",
+            "base": "#0d1229",
+            "deep": "#030511"
+          },
+          {
+            "name": "Web",
+            "accent": "#38bdf8",
+            "accent2": "#2dd4bf",
+            "base": "#061a25",
+            "deep": "#01080e"
+          },
+          {
+            "name": "Studio",
+            "accent": "#f472b6",
+            "accent2": "#fbbf24",
+            "base": "#1b0d1e",
+            "deep": "#08030b"
+          },
+          {
+            "name": "Media",
+            "accent": "#34d399",
+            "accent2": "#a3e635",
+            "base": "#07190f",
+            "deep": "#020906"
+          },
+          {
+            "name": "Comms",
+            "accent": "#fb923c",
+            "accent2": "#fb7185",
+            "base": "#1c110b",
+            "deep": "#090402"
+          },
+          {
+            "name": "Play",
+            "accent": "#e879f9",
+            "accent2": "#818cf8",
+            "base": "#190b24",
+            "deep": "#07020d"
+          },
+          {
+            "name": "Read",
+            "accent": "#7dd3fc",
+            "accent2": "#93c5fd",
+            "base": "#0a1424",
+            "deep": "#03060e"
+          },
+          {
+            "name": "Lab",
+            "accent": "#a3e635",
+            "accent2": "#2dd4bf",
+            "base": "#10190b",
+            "deep": "#050803"
+          },
+          {
+            "name": "Files",
+            "accent": "#fbbf24",
+            "accent2": "#fb923c",
+            "base": "#1b1408",
+            "deep": "#090602"
+          }
+        ]
+      }
     },
     {
       "id": "panel",

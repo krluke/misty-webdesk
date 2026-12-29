@@ -72,9 +72,21 @@ Location and resolution:
 }
 ```
 
-Each visible surface is created as one `wlr-layer-shell` surface per matching
+Each WebKit surface is created as one `wlr-layer-shell` surface per matching
 output, with its own WebView. A single SPA may serve multiple surfaces using the
 `?surface=<id>` query parameter.
+
+Background renderer selection:
+
+- `engine: "native"` (recommended default for the reference template) draws
+  workspace-reactive gradients, HUD text, and transitions directly in the host
+  with GTK/Cairo. It creates **no WebKitWebProcess** for the background.
+- `engine: "webkit"` keeps the full HTML/CSS/JS background surface: CSS
+  animations, animated GIFs, `<canvas>`/WebGL, local `/ui/` media, and (when
+  explicitly granted capabilities and an input-capable layer are configured)
+  interactive JS backgrounds. It costs one WebKit content process.
+- The reference template keeps `background.html` and can switch between modes by
+  changing only `"engine"` in `webdesk.json` (`"native"` ↔ `"webkit"`).
 
 ## 3. Schema (version 1)
 
@@ -140,7 +152,9 @@ built in yet; a command provider may invoke a user-chosen helper such as
 | Field | Type | Default | Contract |
 |---|---|---|---|
 | `id` | string | — | Required. Matches `[a-z0-9][a-z0-9_-]*`, max 32 bytes. Used by `surface.show/hide` and SDK surface info. |
-| `page` | string | — | Required. Relative URL under the Web UI base (`/ui/webdesk/` in production). Must not be absolute, start with `//`, contain `..` path segments, or use a non-allowed scheme. May include a query string. |
+| `page` | string | `""` | Relative URL under the Web UI base (`/ui/webdesk/` in production). Required for `engine: "webkit"`; optional for `engine: "native"` (ignored). Must not be absolute, start with `//`, contain `..` path segments, or use a non-allowed scheme. May include a query string. |
+| `engine` | enum | `"webkit"` | `"webkit"` (WebKitGTK WebView; required for panels, overlays, and rich backgrounds) or `"native"` (host-drawn GTK/Cairo surface; only valid on `layer: "background"`). |
+| `nativeBackground` | object | — | Native background configuration; only valid with `engine: "native"`. Fields: `hud` (bool, default `true`), `transitionMs` (`0..=5000`, default `900`), `word` (string, max 64, default `"WEB DESK"`), `palettes` (max 32 entries). Each palette has `name`, `accent`, `accent2`, `base`, `deep`, and optional `glowA`/`glowB`/`glowC` as `#rrggbb` colors. `palettes` is indexed by workspace number (empty uses a built-in default palette). |
 | `layer` | enum | — | Required. `background`, `bottom`, `top`, or `overlay`. Maps to `wlr-layer-shell` layer. |
 | `anchor` | array of enum | `[]` | Subset of `top`, `bottom`, `left`, `right`. Duplicates rejected. Empty means anchored nowhere (host/compositor decides placement). |
 | `width` | integer | `0` | Logical px. `0` means "unconstrained in width" (fill between anchored edges where applicable). Positive values set the layer size request. |
