@@ -64,6 +64,82 @@ fn default_keyboard() -> KeyboardKind {
     KeyboardKind::None
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SurfaceEngine {
+    Webkit,
+    Native,
+}
+
+impl Default for SurfaceEngine {
+    fn default() -> Self {
+        SurfaceEngine::Webkit
+    }
+}
+
+fn default_native_hud() -> bool {
+    true
+}
+
+fn default_native_transition_ms() -> u32 {
+    900
+}
+
+fn default_native_word() -> String {
+    "WEB DESK".to_string()
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct NativePaletteSpec {
+    pub name: String,
+    pub accent: String,
+    pub accent2: String,
+    pub base: String,
+    pub deep: String,
+    #[serde(default)]
+    pub glow_a: Option<String>,
+    #[serde(default)]
+    pub glow_b: Option<String>,
+    #[serde(default)]
+    pub glow_c: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct NativeBackgroundSpec {
+    #[serde(default = "default_native_hud")]
+    pub hud: bool,
+    #[serde(default = "default_native_transition_ms")]
+    pub transition_ms: u32,
+    #[serde(default = "default_native_word")]
+    pub word: String,
+    #[serde(default)]
+    pub palettes: Vec<NativePaletteSpec>,
+}
+
+impl Default for NativeBackgroundSpec {
+    fn default() -> Self {
+        Self {
+            hud: default_native_hud(),
+            transition_ms: default_native_transition_ms(),
+            word: default_native_word(),
+            palettes: Vec::new(),
+        }
+    }
+}
+
+pub(crate) fn parse_hex_color(value: &str) -> Option<(u8, u8, u8)> {
+    let hex = value.strip_prefix('#')?;
+    if hex.len() != 6 || !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return None;
+    }
+    let r = u8::from_str_radix(&hex[0..2], 16).ok()?;
+    let g = u8::from_str_radix(&hex[2..4], 16).ok()?;
+    let b = u8::from_str_radix(&hex[4..6], 16).ok()?;
+    Some((r, g, b))
+}
+
 fn default_visible() -> bool {
     true
 }
@@ -92,7 +168,10 @@ pub struct Margin {
 #[serde(rename_all = "camelCase")]
 pub struct SurfaceSpec {
     pub id: String,
+    #[serde(default)]
     pub page: String,
+    #[serde(default)]
+    pub engine: SurfaceEngine,
     pub layer: LayerKind,
     #[serde(default)]
     pub anchor: Vec<String>,
@@ -116,6 +195,8 @@ pub struct SurfaceSpec {
     pub output: String,
     #[serde(default = "default_on_show")]
     pub on_show: String,
+    #[serde(default)]
+    pub native_background: Option<NativeBackgroundSpec>,
 }
 
 impl SurfaceSpec {
@@ -255,8 +336,74 @@ impl Manifest {
             if !ids.insert(surface.id.clone()) {
                 errors.push(format!("duplicate surface id {:?}", surface.id));
             }
-            if let Err(e) = validate_page(&surface.page) {
+            if surface.page.is_empty() {
+                if surface.engine == SurfaceEngine::Webkit {
+                    errors.push(format!(
+                        "surface {:?} page: required for webkit surfaces",
+                        surface.id
+                    ));
+                }
+            } else if let Err(e) = validate_page(&surface.page) {
                 errors.push(format!("surface {:?} page: {e}", surface.id));
+            }
+            if surface.engine == SurfaceEngine::Native
+                && !matches!(surface.layer, LayerKind::Background)
+            {
+                errors.push(format!(
+                    "surface {:?}: native engine is only supported on background surfaces",
+                    surface.id
+                ));
+            }
+            match (&surface.engine, &surface.native_background) {
+                (SurfaceEngine::Webkit, Some(_)) => errors.push(format!(
+                    "surface {:?}: nativeBackground is only valid with engine native",
+                    surface.id
+                )),
+                (SurfaceEngine::Native, Some(native)) => {
+                    if native.palettes.len() > 32 {
+                        errors.push(format!(
+                            "surface {:?}: nativeBackground supports at most 32 palettes",
+                            surface.id
+                        ));
+                    }
+                    if native.transition_ms > 5_000 {
+                        errors.push(format!(
+                            "surface {:?}: nativeBackground.transitionMs must be <= 5000",
+                            surface.id
+                        ));
+                    }
+                    if native.word.len() > 64 {
+                        errors.push(format!(
+                            "surface {:?}: nativeBackground.word must be <= 64 bytes",
+                            surface.id
+                        ));
+                    }
+                    for (i, palette) in native.palettes.iter().enumerate() {
+                        if palette.name.is_empty() || palette.name.len() > 64 {
+                            errors.push(format!(
+                                "surface {:?}: nativeBackground.palettes[{i}].name must be 1..=64 bytes",
+                                surface.id
+                            ));
+                        }
+                        for (key, value) in [
+                            ("accent", &palette.accent),
+                            ("accent2", &palette.accent2),
+                            ("base", &palette.base),
+                            ("deep", &palette.deep),
+                            ("glowA", palette.glow_a.as_ref().unwrap_or(&palette.accent)),
+                            ("glowB", palette.glow_b.as_ref().unwrap_or(&palette.accent2)),
+                            ("glowC", palette.glow_c.as_ref().unwrap_or(&palette.accent)),
+                        ] {
+                            if parse_hex_color(value).is_none() {
+                                errors.push(format!(
+                                    "surface {:?}: nativeBackground.palettes[{i}].{key} must be #rrggbb",
+                                    surface.id
+                                ));
+                            }
+                        }
+                    }
+                }
+                _ => {}
             }
             if surface.width < 0 || surface.height < 0 {
                 errors.push(format!("surface {:?}: width/height must be >= 0", surface.id));
@@ -564,6 +711,51 @@ mod tests {
         assert!(panel.allows_method("template.command"));
         assert!(!panel.allows_method("surface.show"));
         assert!(!panel.allows_method("theme.set"));
+    }
+
+    #[test]
+    fn parses_native_background_and_rejects_misuse() {
+        let raw = r##"{
+          "version": 1,
+          "surfaces": [
+            {
+              "id": "background",
+              "engine": "native",
+              "layer": "background",
+              "anchor": ["top", "bottom", "left", "right"],
+              "nativeBackground": {
+                "hud": true,
+                "transitionMs": 400,
+                "word": "MISTY",
+                "palettes": [
+                  {"name":"Core","accent":"#6fb6ff","accent2":"#67f0d0","base":"#071529","deep":"#020711","glowA":"#6fb6ff"}
+                ]
+              }
+            },
+            {"id":"panel","page":"index.html","layer":"top"}
+          ]
+        }"##;
+        let m = Manifest::parse(raw).expect("native manifest");
+        let bg = m.surface("background").expect("background");
+        assert_eq!(bg.engine, SurfaceEngine::Native);
+        let native = bg.native_background.as_ref().expect("native config");
+        assert_eq!(native.transition_ms, 400);
+        assert_eq!(native.palettes[0].name, "Core");
+
+        let bad = r##"{
+          "version": 1,
+          "surfaces": [
+            {"id":"panel","page":"index.html","layer":"top","engine":"native"},
+            {"id":"bg","page":"bg.html","engine":"webkit","layer":"background","nativeBackground":{}},
+            {"id":"badbg","engine":"native","layer":"background","nativeBackground":{"palettes":[{"name":"x","accent":"red","accent2":"#000000","base":"#000000","deep":"#000000"}]}},
+            {"id":"web","engine":"webkit","layer":"background"}
+          ]
+        }"##;
+        let errors = Manifest::parse(bad).expect_err("invalid native surfaces").join("\n");
+        assert!(errors.contains("only supported on background"));
+        assert!(errors.contains("only valid with engine native"));
+        assert!(errors.contains("must be #rrggbb"));
+        assert!(errors.contains("required for webkit surfaces"));
     }
 
     #[test]

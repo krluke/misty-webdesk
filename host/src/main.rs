@@ -4,9 +4,12 @@ mod manifest;
 use bridge::{BridgeClient, BridgeConfig, BridgeError, Mirror};
 use gtk4 as gtk;
 use gtk4_layer_shell::LayerShell;
+use gtk::cairo::{
+    Context as CairoContext, FontSlant, FontWeight, LinearGradient, RadialGradient,
+};
 use manifest::{
-    derive_ui_base, resolve_page_url, Manifest, ProviderFormat, ProviderKind, ProviderSpec,
-    SurfaceSpec,
+    derive_ui_base, parse_hex_color, resolve_page_url, Manifest, ProviderFormat, ProviderKind,
+    ProviderSpec, SurfaceEngine, SurfaceSpec,
 };
 use serde_json::{json, Value};
 use std::{
@@ -376,6 +379,41 @@ struct ViewEntry {
     initialized: bool,
 }
 
+#[derive(Clone)]
+struct NativePalette {
+    name: String,
+    accent: (f64, f64, f64),
+    accent2: (f64, f64, f64),
+    base: (f64, f64, f64),
+    deep: (f64, f64, f64),
+    glow_a: (f64, f64, f64),
+    glow_b: (f64, f64, f64),
+    glow_c: (f64, f64, f64),
+}
+
+struct NativeRenderState {
+    palettes: Vec<NativePalette>,
+    hud: bool,
+    word: String,
+    transition_ms: f64,
+    current_ws: usize,
+    previous_ws: usize,
+    transition_started: Option<Instant>,
+    transition_token: u64,
+    windows_count: usize,
+    active_title: Option<String>,
+    last_generation: u64,
+}
+
+struct NativeBackgroundView {
+    surface_id: String,
+    surface_idx: usize,
+    output: String,
+    window: gtk::ApplicationWindow,
+    area: gtk::DrawingArea,
+    state: Rc<RefCell<NativeRenderState>>,
+}
+
 struct RateLimit {
     tokens: f64,
     last: Instant,
@@ -407,6 +445,7 @@ struct AppState {
     app: gtk::Application,
     network_session: NetworkSession,
     views: Vec<ViewEntry>,
+    native_backgrounds: Vec<NativeBackgroundView>,
     surface_visible: HashMap<String, bool>,
     rate_limits: HashMap<String, RateLimit>,
     next_view_id: u64,
@@ -429,6 +468,13 @@ fn diagnostics_json(st: &AppState) -> Value {
             "initialized": view.initialized,
         }));
     }
+    for bg in &st.native_backgrounds {
+        surfaces.push(json!({
+            "id": bg.surface_id,
+            "output": bg.output,
+            "initialized": true,
+        }));
+    }
     let mut terminations = serde_json::Map::new();
     let mut total = 0u64;
     for (surface, count) in &st.web_process_terminations {
@@ -437,7 +483,8 @@ fn diagnostics_json(st: &AppState) -> Value {
     }
     json!({
         "uptimeSeconds": st.started.elapsed().as_secs(),
-        "views": st.views.len(),
+        "views": st.views.len() + st.native_backgrounds.len(),
+        "nativeViews": st.native_backgrounds.len(),
         "surfaces": surfaces,
         "webProcessTerminations": Value::Object(terminations),
         "totalWebProcessTerminations": total,
@@ -814,9 +861,15 @@ fn reconcile_monitors(rc: &Rc<RefCell<AppState>>) {
                 .iter()
                 .filter(|v| v.surface_idx == surface_idx)
                 .map(|v| v.output.clone())
+                .chain(
+                    st.native_backgrounds
+                        .iter()
+                        .filter(|bg| bg.surface_idx == surface_idx)
+                        .map(|bg| bg.output.clone()),
+                )
                 .collect()
         };
-        // Remove views whose output disappeared.
+        // Remove views/native backgrounds whose output disappeared.
         let stale: Vec<u64> = {
             let st = rc.borrow();
             st.views
@@ -847,6 +900,27 @@ fn reconcile_monitors(rc: &Rc<RefCell<AppState>>) {
                 );
                 view.window.destroy();
             }
+        }
+        let removed_native: Vec<NativeBackgroundView> = {
+            let mut st = rc.borrow_mut();
+            let mut keep = Vec::new();
+            let mut removed = Vec::new();
+            for bg in st.native_backgrounds.drain(..) {
+                if bg.surface_idx == surface_idx && !desired.contains(&bg.output) {
+                    removed.push(bg);
+                } else {
+                    keep.push(bg);
+                }
+            }
+            st.native_backgrounds = keep;
+            removed
+        };
+        for bg in removed_native {
+            eprintln!(
+                "webdesk-host: output removed; closing native surface id={} output={:?}",
+                bg.surface_id, bg.output
+            );
+            bg.window.destroy();
         }
         // Create views for newly appeared outputs.
         for (monitor, output) in monitors.clone() {
@@ -888,12 +962,460 @@ fn apply_layer_shell(
     }
 }
 
+fn rgb(hex: &str) -> (f64, f64, f64) {
+    parse_hex_color(hex)
+        .map(|(r, g, b)| (r as f64 / 255.0, g as f64 / 255.0, b as f64 / 255.0))
+        .unwrap_or((0.0, 0.0, 0.0))
+}
+
+fn parse_native_palettes(spec: &SurfaceSpec) -> Vec<NativePalette> {
+    let native = spec.native_background.clone().unwrap_or_default();
+    let mut palettes = Vec::new();
+    for palette in native.palettes {
+        let accent = rgb(&palette.accent);
+        let accent2 = rgb(&palette.accent2);
+        let glow_a = palette.glow_a.as_deref().map(rgb).unwrap_or(accent);
+        let glow_b = palette.glow_b.as_deref().map(rgb).unwrap_or(accent2);
+        let glow_c = palette
+            .glow_c
+            .as_deref()
+            .map(rgb)
+            .unwrap_or((0.55, 0.45, 1.0));
+        palettes.push(NativePalette {
+            name: palette.name,
+            accent,
+            accent2,
+            base: rgb(&palette.base),
+            deep: rgb(&palette.deep),
+            glow_a,
+            glow_b,
+            glow_c,
+        });
+    }
+    if palettes.is_empty() {
+        palettes.push(NativePalette {
+            name: "Workspace".to_string(),
+            accent: rgb("#6fb6ff"),
+            accent2: rgb("#67f0d0"),
+            base: rgb("#071529"),
+            deep: rgb("#020711"),
+            glow_a: rgb("#6fb6ff"),
+            glow_b: rgb("#67f0d0"),
+            glow_c: rgb("#8f7bff"),
+        });
+    }
+    palettes
+}
+
+fn mix_color(a: (f64, f64, f64), b: (f64, f64, f64), t: f64) -> (f64, f64, f64) {
+    (
+        a.0 + (b.0 - a.0) * t,
+        a.1 + (b.1 - a.1) * t,
+        a.2 + (b.2 - a.2) * t,
+    )
+}
+
+fn blend_palette(a: &NativePalette, b: &NativePalette, t: f64) -> NativePalette {
+    let p = t * t * (3.0 - 2.0 * t);
+    NativePalette {
+        name: b.name.clone(),
+        accent: mix_color(a.accent, b.accent, p),
+        accent2: mix_color(a.accent2, b.accent2, p),
+        base: mix_color(a.base, b.base, p),
+        deep: mix_color(a.deep, b.deep, p),
+        glow_a: mix_color(a.glow_a, b.glow_a, p),
+        glow_b: mix_color(a.glow_b, b.glow_b, p),
+        glow_c: mix_color(a.glow_c, b.glow_c, p),
+    }
+}
+
+fn palette_at<'a>(palettes: &'a [NativePalette], index: usize) -> &'a NativePalette {
+    &palettes[index % palettes.len()]
+}
+
+fn native_transition_progress(state: &NativeRenderState) -> f64 {
+    match state.transition_started {
+        Some(started) if state.transition_ms > 0.0 => {
+            (started.elapsed().as_secs_f64() * 1000.0 / state.transition_ms).min(1.0)
+        }
+        Some(_) => 1.0,
+        None => 1.0,
+    }
+}
+
+fn draw_radial_glow(
+    cr: &CairoContext,
+    cx: f64,
+    cy: f64,
+    radius: f64,
+    color: (f64, f64, f64),
+    alpha: f64,
+) {
+    let gradient = RadialGradient::new(cx, cy, 0.0, cx, cy, radius);
+    gradient.add_color_stop_rgba(0.0, color.0, color.1, color.2, alpha);
+    gradient.add_color_stop_rgba(1.0, color.0, color.1, color.2, 0.0);
+    let _ = cr.set_source(&gradient);
+    cr.rectangle(cx - radius, cy - radius, radius * 2.0, radius * 2.0);
+    let _ = cr.fill();
+}
+
+fn draw_native_text(
+    cr: &CairoContext,
+    text: &str,
+    x: f64,
+    y: f64,
+    size: f64,
+    bold: bool,
+    color: (f64, f64, f64, f64),
+    family: &str,
+) {
+    cr.select_font_face(
+        family,
+        FontSlant::Normal,
+        if bold {
+            FontWeight::Bold
+        } else {
+            FontWeight::Normal
+        },
+    );
+    cr.set_font_size(size);
+    cr.set_source_rgba(color.0, color.1, color.2, color.3);
+    cr.move_to(x, y);
+    let _ = cr.show_text(text);
+}
+
+fn draw_native_background(
+    cr: &CairoContext,
+    width: i32,
+    height: i32,
+    state: &NativeRenderState,
+) {
+    let w = width as f64;
+    let h = height as f64;
+    if w <= 0.0 || h <= 0.0 || state.palettes.is_empty() {
+        return;
+    }
+    let current = palette_at(&state.palettes, state.current_ws);
+    let previous = palette_at(&state.palettes, state.previous_ws);
+    let progress = native_transition_progress(state);
+    let palette = if progress < 1.0 && state.previous_ws != state.current_ws {
+        blend_palette(previous, current, progress)
+    } else {
+        current.clone()
+    };
+
+    let base_gradient = LinearGradient::new(0.0, 0.0, w, h);
+    base_gradient.add_color_stop_rgb(0.0, palette.base.0, palette.base.1, palette.base.2);
+    base_gradient.add_color_stop_rgb(1.0, palette.deep.0, palette.deep.1, palette.deep.2);
+    let _ = cr.set_source(&base_gradient);
+    let _ = cr.paint();
+
+    draw_radial_glow(
+        cr,
+        w * 0.18,
+        h * 0.12,
+        w.max(h) * 0.62,
+        palette.glow_a,
+        0.46,
+    );
+    draw_radial_glow(
+        cr,
+        w * 0.82,
+        h * 0.78,
+        w.max(h) * 0.58,
+        palette.glow_b,
+        0.36,
+    );
+    draw_radial_glow(
+        cr,
+        w * 0.54,
+        h * 0.44,
+        w * 0.44,
+        palette.glow_c,
+        0.26,
+    );
+
+    cr.set_source_rgba(0.62, 0.76, 0.96, 0.055);
+    cr.set_line_width(1.0);
+    let mut x = 52.0;
+    while x < w {
+        cr.move_to(x, 0.0);
+        cr.line_to(x, h);
+        x += 52.0;
+    }
+    let mut y = 52.0;
+    while y < h {
+        cr.move_to(0.0, y);
+        cr.line_to(w, y);
+        y += 52.0;
+    }
+    let _ = cr.stroke();
+
+    let halo_cx = w * 0.72;
+    let halo_cy = h * 0.55;
+    let halo_r = h * 0.36;
+    cr.arc(halo_cx, halo_cy, halo_r, 0.0, std::f64::consts::TAU);
+    cr.set_source_rgba(1.0, 1.0, 1.0, 0.055);
+    cr.set_line_width(1.5);
+    let _ = cr.stroke();
+
+    let mark = format!("{:02}", state.current_ws % 100);
+    draw_native_text(
+        cr,
+        &mark,
+        w * 0.50,
+        h * 0.93,
+        h * 0.38,
+        true,
+        (1.0, 1.0, 1.0, 0.045),
+        "sans-serif",
+    );
+
+    if state.hud {
+        let left = (w * 0.042).clamp(28.0, 76.0);
+        let bottom = (h * 0.055).clamp(26.0, 66.0);
+        let base = h - bottom;
+        cr.rectangle(left, base - 112.0, 2.0, 112.0);
+        cr.set_source_rgba(
+            palette.accent.0,
+            palette.accent.1,
+            palette.accent.2,
+            0.9,
+        );
+        let _ = cr.fill();
+
+        let x0 = left + 18.0;
+        let kicker = (w * 0.0042).clamp(9.0, 11.0);
+        draw_native_text(
+            cr,
+            "MISTY / WORKSPACE",
+            x0,
+            base - 82.0,
+            kicker,
+            true,
+            (0.88, 0.93, 1.0, 0.65),
+            "sans-serif",
+        );
+        let index_size = (w * 0.017).clamp(20.0, 32.0);
+        draw_native_text(
+            cr,
+            &mark,
+            x0,
+            base - 34.0,
+            index_size,
+            true,
+            (palette.accent.0, palette.accent.1, palette.accent.2, 0.95),
+            "monospace",
+        );
+        let name_size = (w * 0.035).clamp(32.0, 66.0);
+        cr.select_font_face("Inter", FontSlant::Normal, FontWeight::Bold);
+        cr.set_font_size(index_size);
+        let index_advance = cr
+            .text_extents(&mark)
+            .map(|ext| ext.x_advance())
+            .unwrap_or(30.0);
+        draw_native_text(
+            cr,
+            &palette.name,
+            x0 + index_advance + 14.0,
+            base - 32.0,
+            name_size,
+            true,
+            (0.96, 0.98, 1.0, 0.96),
+            "Inter",
+        );
+        let meta = if let Some(title) = &state.active_title {
+            format!("{}  ·  {}", title, state.windows_count)
+        } else if state.windows_count > 0 {
+            format!("{} windows", state.windows_count)
+        } else {
+            "NO OPEN WINDOWS".to_string()
+        };
+        draw_native_text(
+            cr,
+            &meta,
+            x0,
+            base,
+            (w * 0.0063).clamp(10.0, 12.0),
+            false,
+            (0.83, 0.90, 1.0, 0.62),
+            "monospace",
+        );
+    }
+
+    if !state.word.is_empty() {
+        let _ = cr.save();
+        let _ = cr.translate(w - 44.0, 46.0);
+        let _ = cr.rotate(std::f64::consts::FRAC_PI_2);
+        draw_native_text(
+            cr,
+            &state.word,
+            0.0,
+            0.0,
+            10.0,
+            true,
+            (0.89, 0.93, 1.0, 0.28),
+            "sans-serif",
+        );
+        let _ = cr.restore();
+    }
+}
+
+fn schedule_native_transition(
+    area: gtk::DrawingArea,
+    state: Rc<RefCell<NativeRenderState>>,
+    duration_ms: u64,
+    token: u64,
+) {
+    let started = Instant::now();
+    glib::timeout_add_local(Duration::from_millis(16), move || {
+        area.queue_draw();
+        if started.elapsed() >= Duration::from_millis(duration_ms) {
+            if let Ok(mut s) = state.try_borrow_mut() {
+                if s.transition_token == token {
+                    s.previous_ws = s.current_ws;
+                    s.transition_started = None;
+                }
+            }
+            area.queue_draw();
+            glib::ControlFlow::Break
+        } else {
+            glib::ControlFlow::Continue
+        }
+    });
+}
+
+fn create_native_background(
+    rc: &Rc<RefCell<AppState>>,
+    surface_idx: usize,
+    spec: SurfaceSpec,
+    monitor: Option<gtk::gdk::Monitor>,
+    output: String,
+) {
+    let (app, shared) = {
+        let st = rc.borrow();
+        (st.app.clone(), st.shared.clone())
+    };
+    let (generation, workspace, windows_count, active_title) =
+        shared.mirror.background_status();
+    let native = spec.native_background.clone().unwrap_or_default();
+    let state = Rc::new(RefCell::new(NativeRenderState {
+        palettes: parse_native_palettes(&spec),
+        hud: native.hud,
+        word: native.word,
+        transition_ms: native.transition_ms as f64,
+        current_ws: workspace as usize,
+        previous_ws: workspace as usize,
+        transition_started: None,
+        transition_token: 0,
+        windows_count,
+        active_title,
+        last_generation: generation,
+    }));
+
+    let window = gtk::ApplicationWindow::new(&app);
+    window.set_title(Some(&format!("webdesk-{}", spec.id)));
+    apply_layer_shell(&window, &spec, monitor.as_ref());
+
+    let area = gtk::DrawingArea::new();
+    area.set_hexpand(true);
+    area.set_vexpand(true);
+    {
+        let draw_state = state.clone();
+        area.set_draw_func(move |_area, cr, width, height| {
+            if let Ok(state) = draw_state.try_borrow() {
+                draw_native_background(cr, width, height, &state);
+            }
+        });
+    }
+    window.set_child(Some(&area));
+    window.present();
+    eprintln!(
+        "webdesk-host: native background surface id={} output={:?}",
+        spec.id, output
+    );
+    rc.borrow_mut().native_backgrounds.push(NativeBackgroundView {
+        surface_id: spec.id,
+        surface_idx,
+        output,
+        window,
+        area,
+        state,
+    });
+}
+
+fn refresh_native_backgrounds(rc: &Rc<RefCell<AppState>>) {
+    let (generation, workspace, windows_count, active_title) = {
+        let st = rc.borrow();
+        if st.native_backgrounds.is_empty() {
+            return;
+        }
+        st.shared.mirror.background_status()
+    };
+    let mut updates: Vec<(gtk::DrawingArea, Rc<RefCell<NativeRenderState>>, bool, u64, u64)> =
+        Vec::new();
+    {
+        let st = rc.borrow();
+        for bg in &st.native_backgrounds {
+            let Ok(mut state) = bg.state.try_borrow_mut() else {
+                continue;
+            };
+            if state.last_generation == generation {
+                continue;
+            }
+            state.last_generation = generation;
+            let mut redraw = false;
+            let mut animate = false;
+            if state.current_ws != workspace as usize {
+                state.previous_ws = state.current_ws;
+                state.current_ws = workspace as usize;
+                state.transition_token = state.transition_token.wrapping_add(1);
+                state.transition_started = if state.transition_ms > 0.0 {
+                    Some(Instant::now())
+                } else {
+                    None
+                };
+                animate = state.transition_ms > 0.0;
+                redraw = true;
+            }
+            if state.windows_count != windows_count {
+                state.windows_count = windows_count;
+                redraw = true;
+            }
+            if state.active_title != active_title {
+                state.active_title = active_title.clone();
+                redraw = true;
+            }
+            if redraw {
+                updates.push((
+                    bg.area.clone(),
+                    bg.state.clone(),
+                    animate,
+                    state.transition_ms as u64,
+                    state.transition_token,
+                ));
+            }
+        }
+    }
+    for (area, state, animate, ms, token) in updates {
+        area.queue_draw();
+        if animate && ms > 0 {
+            schedule_native_transition(area, state, ms, token);
+        }
+    }
+}
+
 fn create_view(
     rc: &Rc<RefCell<AppState>>,
     surface_idx: usize,
     monitor: Option<gtk::gdk::Monitor>,
     output: String,
 ) {
+    let spec = rc.borrow().shared.manifest.surfaces[surface_idx].clone();
+    if spec.engine == SurfaceEngine::Native {
+        create_native_background(rc, surface_idx, spec, monitor, output);
+        return;
+    }
     let (view_id, app, shared, network_session) = {
         let mut st = rc.borrow_mut();
         let view_id = st.next_view_id;
@@ -1194,6 +1716,27 @@ fn hide_surface(rc: &Rc<RefCell<AppState>>, surface_id: &str) -> Result<Value, H
             view.surface_id, view.output
         );
         view.window.destroy();
+    }
+    let removed_native: Vec<NativeBackgroundView> = {
+        let mut st = rc.borrow_mut();
+        let mut keep = Vec::new();
+        let mut removed = Vec::new();
+        for bg in st.native_backgrounds.drain(..) {
+            if bg.surface_id == surface_id {
+                removed.push(bg);
+            } else {
+                keep.push(bg);
+            }
+        }
+        st.native_backgrounds = keep;
+        removed
+    };
+    for bg in removed_native {
+        eprintln!(
+            "webdesk-host: hiding native surface id={} output={:?}",
+            bg.surface_id, bg.output
+        );
+        bg.window.destroy();
     }
     Ok(json!({ "ok": true }))
 }
@@ -2009,6 +2552,7 @@ fn main() {
                 app: app.clone(),
                 network_session,
                 views: Vec::new(),
+                native_backgrounds: Vec::new(),
                 surface_visible: initial_visible,
                 rate_limits: HashMap::new(),
                 next_view_id: 1,
@@ -2033,6 +2577,7 @@ fn main() {
             glib::timeout_add_local(Duration::from_millis(30), move || {
                 poll_worker_replies(&poll_rc);
                 flush_local_replies(&poll_rc);
+                refresh_native_backgrounds(&poll_rc);
                 broadcast_state(&poll_rc);
                 glib::ControlFlow::Continue
             });

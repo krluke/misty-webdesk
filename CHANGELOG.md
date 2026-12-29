@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- Native/WebKit selectable background engine:
+  - manifest surface field `"engine": "native" | "webkit"` (default `webkit`)
+  - `"engine": "native"` draws workspace palettes, HUD, and transitions in the
+    host with GTK/Cairo (no WebKitWebProcess); configured via `nativeBackground`
+  - `"engine": "webkit"` keeps full HTML/CSS/JS backgrounds (GIF, canvas/WebGL,
+    interactive backgrounds) by setting `engine` on the background surface
+  - the reference WebDesk template defaults to `native` and keeps
+    `background.html` for opt-in WebKit mode
+
 ## 0.1.2 (2026-12-22)
 
 ### Fixed
