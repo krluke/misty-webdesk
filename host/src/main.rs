@@ -1762,20 +1762,21 @@ fn hide_surface(rc: &Rc<RefCell<AppState>>, surface_id: &str) -> Result<Value, H
         let mut cached = Vec::new();
         {
             let mut st = rc.borrow_mut();
+            let mut next_seq = st.next_hidden_seq;
             for view in &mut st.views {
                 if view.surface_id == surface_id && !view.hidden {
-                    let seq = st.next_hidden_seq.wrapping_add(1);
-                    st.next_hidden_seq = seq;
+                    next_seq = next_seq.wrapping_add(1);
                     view.hidden = true;
-                    view.hidden_seq = seq;
+                    view.hidden_seq = next_seq;
                     cached.push((
                         view.id,
                         view.window.clone(),
                         view.webview.clone(),
-                        seq,
+                        next_seq,
                     ));
                 }
             }
+            st.next_hidden_seq = next_seq;
         }
         for (view_id, window, webview, seq) in cached {
             window.set_visible(false);
