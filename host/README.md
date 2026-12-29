@@ -11,7 +11,9 @@ The host is a normal Wayland client process owned by the user:
   static server (or `--manifest <path-or-url>`)
 - creates one layer-shell `GtkApplicationWindow` per declared surface; WebKit
   surfaces host a `WebKitWebView`, while `"engine": "native"` background
-  surfaces draw directly with GTK/Cairo (no WebKit content process) and matching output
+  surfaces draw directly with GTK/Cairo (no WebKit content process)
+- can keep a hidden WebView warm for a bounded `hiddenCacheMs` grace period
+  (unmapping the window) so rapid show/hide cycles reuse the WebKit process and matching output
 - injects the `<host>/src/bootstrap.js` RPC bootstrap (no bridge token is
   exposed) and applies a production CSP through WebKitGTK's header-like
   `default-content-security-policy` property

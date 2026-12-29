@@ -168,6 +168,7 @@ Host events use the same names as the SDK subscriptions:
 | `stats.reset` | `{ cpu: unknown; memory: unknown }` | lightweight host polling update (does not trigger a full snapshot) |
 | `state.changed` | `{ appliedSeq: number; domains: string[] }` | core `state-changed` SSE (planned) or host fallback polling |
 | `providers.reset` | `Record<string, ProviderEntry>` | host provider polling changed (only surfaces with `providers`) |
+| `surface.visibility` | `{ visible: boolean }` | surface shown or hidden (including cached hidden views) |
 | `windows.opened` | `{ id, title, appId, pid, cmd }` | `window-opened` |
 | `windows.closed` | `{ id }` | `window-closed` |
 | `windows.updated` | `{ id, title, appId, maximized, fullscreen }` | `window-updated` |
