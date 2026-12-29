@@ -475,6 +475,32 @@ export function createMockWebdesk(options = {}) {
               : cur.gap,
           }));
         }
+        if (name === "workspace.set" && payload && typeof payload === "object") {
+          const index = Number(payload.index);
+          if (Number.isInteger(index) && index >= 0) {
+            snapshot = {
+              ...snapshot,
+              workspaces: { ...snapshot.workspaces, active: index },
+            };
+            notify();
+            return { ok: true };
+          }
+        }
+        if (name === "workspace.sync") return { ok: true };
+        if (name === "ui.quality.set") {
+          const quality =
+            payload && typeof payload === "object" ? payload.quality : payload;
+          const next = ["full", "balanced", "minimal"].includes(quality) ? quality : "full";
+          snapshot = {
+            ...snapshot,
+            template: {
+              ...snapshot.template,
+              state: { ...snapshot.template.state, quality: next },
+            },
+          };
+          notify();
+          return { ok: true };
+        }
         return { accepted: true };
       },
       async state() {

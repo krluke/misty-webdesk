@@ -412,6 +412,7 @@ struct AppState {
     next_view_id: u64,
     last_generation: u64,
     last_provider_generation: u64,
+    last_stats_serial: u64,
     started: Instant,
     web_process_terminations: HashMap<String, u64>,
     last_web_process_termination: Option<(String, String)>,
@@ -573,17 +574,28 @@ fn send_init(rc: &Rc<RefCell<AppState>>, view_id: u64) {
 }
 
 fn broadcast_state(rc: &Rc<RefCell<AppState>>) {
-    let generation = rc.borrow().shared.mirror.generation();
-    let provider_generation = rc.borrow().shared.providers.generation();
-    let targets: Vec<(String, bool, WebView)> = {
+    let (generation, provider_generation, stats_serial) = {
+        let st = rc.borrow();
+        (
+            st.shared.mirror.generation(),
+            st.shared.providers.generation(),
+            st.shared.mirror.stats_serial(),
+        )
+    };
+    let (targets, gen_changed, provider_changed, stats_changed, shared) = {
         let mut st = rc.borrow_mut();
-        if generation == st.last_generation && provider_generation == st.last_provider_generation {
+        let gen_changed = generation != st.last_generation;
+        let provider_changed = provider_generation != st.last_provider_generation;
+        let stats_changed = stats_serial != st.last_stats_serial;
+        if !gen_changed && !provider_changed && !stats_changed {
             return;
         }
         st.last_generation = generation;
         st.last_provider_generation = provider_generation;
+        st.last_stats_serial = stats_serial;
         let shared = st.shared.clone();
-        st.views
+        let targets: Vec<(String, bool, WebView)> = st
+            .views
             .iter()
             .filter(|v| v.initialized)
             .map(|v| {
@@ -591,18 +603,44 @@ fn broadcast_state(rc: &Rc<RefCell<AppState>>) {
                     .has_capability("providers");
                 (v.surface_id.clone(), include_providers, v.webview.clone())
             })
-            .collect()
+            .collect();
+        (targets, gen_changed, provider_changed, stats_changed, shared)
     };
-    for (surface_id, include_providers, webview) in targets {
-        let snapshot = {
-            let st = rc.borrow();
-            snapshot_for(&st.shared, &surface_id, include_providers)
-        };
+
+    if gen_changed {
+        for (surface_id, include_providers, webview) in targets {
+            let snapshot = snapshot_for(&shared, &surface_id, include_providers);
+            let script = format!(
+                "window.__webdeskDispatch(\"state.reset\", {});",
+                serde_json::to_string(&snapshot).unwrap_or_else(|_| "{}".into())
+            );
+            eval_js(&webview, &script);
+        }
+        return;
+    }
+
+    if provider_changed {
+        let providers = shared.providers.snapshot();
         let script = format!(
-            "window.__webdeskDispatch(\"state.reset\", {});",
-            serde_json::to_string(&snapshot).unwrap_or_else(|_| "{}".into())
+            "window.__webdeskDispatch(\"providers.reset\", {});",
+            serde_json::to_string(&providers).unwrap_or_else(|_| "{}".into())
         );
-        eval_js(&webview, &script);
+        for (_, include_providers, webview) in &targets {
+            if *include_providers {
+                eval_js(webview, &script);
+            }
+        }
+    }
+
+    if stats_changed {
+        let stats = shared.mirror.stats_snapshot();
+        let script = format!(
+            "window.__webdeskDispatch(\"stats.reset\", {});",
+            serde_json::to_string(&stats).unwrap_or_else(|_| "{}".into())
+        );
+        for (_, _, webview) in &targets {
+            eval_js(webview, &script);
+        }
     }
 }
 
@@ -1850,18 +1888,52 @@ fn main() {
     let providers = ProviderStore::new(&manifest.providers);
     spawn_provider_threads(manifest.providers.clone(), providers.clone());
 
-    // Background SSE listener: any event refreshes the relevant snapshot.
+    // Background SSE listener: refresh only the snapshot sections affected by
+    // each event, and only bump the mirror generation when content changes.
     {
         let bridge = client.clone();
         let mirror = mirror.clone();
         thread::spawn(move || loop {
             let result = bridge.stream_events(|event| {
                 let kind = event.get("type").and_then(Value::as_str).unwrap_or("");
-                if kind == "bridge-connected" {
-                    eprintln!("webdesk-host: bridge event stream connected");
-                    mirror.refresh_full(&bridge);
-                } else {
-                    mirror.refresh_state(&bridge);
+                match kind {
+                    "bridge-connected" => {
+                        eprintln!("webdesk-host: bridge event stream connected");
+                        mirror.refresh_full(&bridge);
+                    }
+                    "state-changed" => {
+                        let domains = event.get("domains").and_then(Value::as_array);
+                        let has_domain = |name: &str| {
+                            domains.is_some_and(|list| {
+                                list.iter().any(|d| d.as_str() == Some(name))
+                            })
+                        };
+                        if domains.is_none() {
+                            mirror.refresh_windows(&bridge);
+                            mirror.refresh_outputs(&bridge);
+                            mirror.refresh_state(&bridge);
+                        } else {
+                            if has_domain("windows") {
+                                mirror.refresh_windows(&bridge);
+                            }
+                            if has_domain("outputs") {
+                                mirror.refresh_outputs(&bridge);
+                            }
+                            if has_domain("workspace") {
+                                mirror.refresh_state(&bridge);
+                            }
+                        }
+                    }
+                    "window-opened" | "window-closed" | "window-updated" | "window-focused"
+                    | "window-drag-drop" | "window-tagged" | "window-described" => {
+                        mirror.refresh_windows(&bridge);
+                    }
+                    "theme-changed" => mirror.refresh_theme(&bridge),
+                    "template-state" => mirror.set_template_state_from_event(&event),
+                    "template-reloaded" => mirror.refresh_template_state(&bridge),
+                    // These events do not change snapshot data consumed by the UI.
+                    "bridge-ready" | "key" | "mark" | "timeline-done" => {}
+                    _ => {}
                 }
             });
             if let Err(err) = result {
@@ -1942,6 +2014,7 @@ fn main() {
                 next_view_id: 1,
                 last_generation: shared.mirror.generation(),
                 last_provider_generation: shared.providers.generation(),
+                last_stats_serial: shared.mirror.stats_serial(),
                 started: Instant::now(),
                 web_process_terminations: HashMap::new(),
                 last_web_process_termination: None,

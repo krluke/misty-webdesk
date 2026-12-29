@@ -1,58 +1,28 @@
 <!doctype html>
 <html lang="en">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Misty WebDesk Background</title>
-<style>
-  :root { color-scheme: dark; }
-  html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: #070d18; }
-  .scene {
-    position: relative;
-    width: 100%;
-    height: 100%;
-    overflow: hidden;
-    background:
-      radial-gradient(circle at 18% 18%, rgba(52, 116, 205, 0.42), transparent 42%),
-      radial-gradient(circle at 82% 76%, rgba(65, 186, 166, 0.28), transparent 44%),
-      linear-gradient(135deg, #070d18 0%, #0e1930 48%, #091321 100%);
-  }
-  .grid {
-    position: absolute;
-    inset: 0;
-    opacity: 0.28;
-    background-image:
-      linear-gradient(rgba(130, 170, 225, 0.14) 1px, transparent 1px),
-      linear-gradient(90deg, rgba(130, 170, 225, 0.14) 1px, transparent 1px);
-    background-size: 44px 44px;
-    mask-image: radial-gradient(circle at 50% 45%, black, transparent 78%);
-  }
-  /* Static soft-light layers keep the default desktop idle cost at zero.
-   * Motion belongs to transitions/overlays and opt-in animated wallpapers. */
-  .glow {
-    position: absolute;
-    width: 54vmax;
-    height: 54vmax;
-    border-radius: 50%;
-    opacity: 0.26;
-  }
-  .glow.a { left: -22vmax; top: -24vmax; background: radial-gradient(circle, #2a6fd1 0%, transparent 68%); }
-  .glow.b { right: -24vmax; bottom: -26vmax; background: radial-gradient(circle, #2aa892 0%, transparent 68%); }
-  .glow.c { left: 32%; top: 22%; background: radial-gradient(circle, #7b5bd6 0%, transparent 66%); opacity: 0.16; }
-  .vignette {
-    position: absolute;
-    inset: 0;
-    background: radial-gradient(ellipse at center, transparent 42%, rgba(2, 5, 10, 0.55) 100%);
-  }
-</style>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Misty WebDesk Background</title>
+  <link rel="stylesheet" href="./background.css">
 </head>
 <body>
-  <div class="scene">
-    <div class="glow a"></div>
-    <div class="glow b"></div>
-    <div class="glow c"></div>
+  <div class="scene" id="scene">
+    <div class="palettes" id="palettes"></div>
     <div class="grid"></div>
+    <div class="grain"></div>
     <div class="vignette"></div>
+    <div class="sweep" id="sweep"></div>
+    <div class="hud" id="hud">
+      <div class="hud-kicker"><span class="hud-pulse" id="hudPulse"></span><span>Misty / Workspace</span></div>
+      <div class="hud-title" id="hudTitle">
+        <span class="hud-index" id="hudIndex">00</span>
+        <span class="hud-name" id="hudName">Core</span>
+      </div>
+      <div class="hud-meta" id="hudMeta">Connecting to Misty…</div>
+    </div>
+    <div class="corner-word" aria-hidden="true">WEB DESK</div>
   </div>
+  <script type="module" src="./background.js"></script>
 </body>
 </html>

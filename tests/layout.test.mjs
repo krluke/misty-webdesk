@@ -14,8 +14,12 @@ function makeContext(initialState = null) {
   let published = null;
   let saved = null;
   let relayoutCalls = 0;
+  let windowList = [];
   const inputPolicies = [];
   const windowRuleCalls = [];
+  const windowFlagsCalls = [];
+  const workspaceCalls = [];
+  let resolvedWorkspace = 0;
   const layout = {
     columns(windows, out, opts = {}) {
       const gap = opts.gap ?? 0;
@@ -54,6 +58,18 @@ function makeContext(initialState = null) {
       relayoutCalls++;
       return true;
     },
+    windows: () => windowList.map((win) => ({ ...win })),
+    sleep: () => Promise.resolve(),
+    setWorkspace: (index) => {
+      resolvedWorkspace = Number(index);
+      workspaceCalls.push(resolvedWorkspace);
+      return true;
+    },
+    setWindowFlags: (id, flags) => {
+      windowFlagsCalls.push([id, JSON.parse(JSON.stringify(flags))]);
+      windowList = windowList.map((win) => (win.id === id ? { ...win, ...flags } : win));
+      return true;
+    },
     setInputPolicy: (policy) => {
       inputPolicies.push(JSON.parse(JSON.stringify(policy)));
       return true;
@@ -75,7 +91,19 @@ function makeContext(initialState = null) {
   return {
     context,
     emit: (type, ev) => (events.get(type) || []).forEach((cb) => cb(ev)),
-    state: () => ({ published, saved, relayoutCalls, inputPolicies, windowRuleCalls }),
+    setWindows: (list) => {
+      windowList = list.map((win) => ({ ...win }));
+    },
+    state: () => ({
+      published,
+      saved,
+      relayoutCalls,
+      inputPolicies,
+      windowRuleCalls,
+      windowFlagsCalls,
+      workspaceCalls,
+      resolvedWorkspace,
+    }),
   };
 }
 
@@ -190,4 +218,81 @@ test("template input policy and window rule events validate and publish state", 
   assert.equal(state().windowRuleCalls.length, 1);
   emit("template-event", { name: "window.rules.set", payload: "not-an-array" });
   assert.equal(state().windowRuleCalls.length, 1);
+});
+
+test("template quality tier event validates, persists and publishes", () => {
+  const { emit, state } = makeContext();
+  assert.equal(state().published.quality, "full");
+  emit("template-event", { name: "ui.quality.set", payload: "balanced" });
+  assert.equal(state().published.quality, "balanced");
+  assert.equal(state().saved.quality, "balanced");
+  emit("template-event", { name: "ui.quality.set", payload: { quality: "minimal" } });
+  assert.equal(state().published.quality, "minimal");
+  emit("template-event", { name: "ui.quality.set", payload: "ultra" });
+  assert.equal(state().published.quality, "minimal");
+  const restored = makeContext({ quality: "balanced" });
+  assert.equal(restored.state().published.quality, "balanced");
+});
+
+test("template workspace events switch, sync and relayout", () => {
+  const { emit, state } = makeContext();
+  emit("template-event", { name: "workspace.set", payload: { index: 2 } });
+  assert.deepEqual(state().workspaceCalls, [2]);
+  assert.equal(state().resolvedWorkspace, 2);
+  const before = state().relayoutCalls;
+  emit("template-event", { name: "workspace.sync", payload: 3 });
+  assert.equal(state().relayoutCalls, before + 1);
+  emit("template-event", { name: "workspace.sync", payload: 3 });
+  assert.equal(state().relayoutCalls, before + 1);
+});
+
+test("layout hides windows that belong to other workspaces", () => {
+  const { context, emit } = makeContext();
+  emit("template-event", { name: "workspace.set", payload: 2 });
+  const output = {
+    name: "eDP-1",
+    active: true,
+    w: 1920,
+    h: 1080,
+    usableX: 0,
+    usableY: 40,
+    usableW: 1920,
+    usableH: 1040,
+  };
+  const windows = [
+    { id: 1, workspace: 0, x: 0, y: 40, w: 100, h: 100, output: "eDP-1" },
+    { id: 2, workspace: 2, x: 0, y: 40, w: 100, h: 100, output: "eDP-1" },
+    { id: 3, workspace: null, x: 0, y: 40, w: 100, h: 100, output: "eDP-1" },
+  ];
+  const placements = plain(context.__misty_on_layout(windows, output, [output]));
+  const byId = new Map(placements.map((p) => [p.id, p]));
+  assert.equal(byId.get(1).hidden, true);
+  assert.equal(byId.get(2).hidden, undefined);
+  assert.equal(byId.get(3).hidden, undefined);
+  assert.deepEqual(byId.get(2), { id: 2, x: 0, y: 0, w: 954, h: 1080, output: "eDP-1" });
+  assert.deepEqual(byId.get(3), { id: 3, x: 966, y: 0, w: 954, h: 1080, output: "eDP-1" });
+});
+
+test("new windows are assigned to the current workspace after settling", async () => {
+  const ctx = makeContext();
+  ctx.emit("template-event", { name: "workspace.set", payload: { index: 3 } });
+  ctx.setWindows([{ id: 7, title: "foot", appId: "foot", cmd: "foot", workspace: null }]);
+  ctx.emit("window-opened", { id: 7 });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(plain(ctx.state().windowFlagsCalls), [[7, { workspace: 3 }]]);
+  assert.equal(ctx.state().resolvedWorkspace, 3);
+});
+
+test("window rules that set workspace opt out of default assignment", async () => {
+  const ctx = makeContext();
+  ctx.emit("template-event", {
+    name: "window.rules.set",
+    payload: [{ appId: "pavucontrol", workspace: 4 }],
+  });
+  ctx.setWindows([
+    { id: 8, title: "Volume", appId: "pavucontrol", cmd: "pavucontrol", workspace: null },
+  ]);
+  ctx.emit("window-opened", { id: 8 });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(ctx.state().windowFlagsCalls.length, 0);
 });

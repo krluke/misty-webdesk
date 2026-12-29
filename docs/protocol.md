@@ -164,8 +164,10 @@ Host events use the same names as the SDK subscriptions:
 
 | Event | Payload | Source |
 |---|---|---|
-| `state.reset` | `InitialSnapshot` | bridge reconnect, full resync |
+| `state.reset` | `InitialSnapshot` | bridge reconnect, full resync, or a changed state section |
+| `stats.reset` | `{ cpu: unknown; memory: unknown }` | lightweight host polling update (does not trigger a full snapshot) |
 | `state.changed` | `{ appliedSeq: number; domains: string[] }` | core `state-changed` SSE (planned) or host fallback polling |
+| `providers.reset` | `Record<string, ProviderEntry>` | host provider polling changed (only surfaces with `providers`) |
 | `windows.opened` | `{ id, title, appId, pid, cmd }` | `window-opened` |
 | `windows.closed` | `{ id }` | `window-closed` |
 | `windows.updated` | `{ id, title, appId, maximized, fullscreen }` | `window-updated` |
@@ -278,6 +280,7 @@ the Template):
 | `layout.get` | none | republish state |
 | `input.policy.set` | partial `InputPolicy` patch (`clickToFocus`, `raiseOnClick`, `blurOnBackgroundClick`, `focusNewWindows`, `dragButton`, `dragMods`, `resizeButton`, `resizeMods`) | merge/validate and call `Misty.setInputPolicy`; persisted |
 | `window.rules.set` | array of ≤64 window-rule objects (keys `appId`, `title`, `cmd`, `floating`, `workspace`, `alwaysOnTop`, `minimized`, `output`, `fullscreen`, `consumeCloseKeys`) | replace and call `Misty.setWindowRules`; persisted |
+| `ui.quality.set` | `"full" \| "balanced" \| "minimal"` (or `{ quality }`) | select WebDesk CSS effect quality; persisted and published as `quality` |
 
 Persisted policy is re-applied when the Template loads; invalid payloads are
 ignored (state is republished unchanged).
@@ -328,9 +331,10 @@ restarted.
   surfaces do not hold keyboard focus. Showing an `exclusive` overlay requests
   keyboard focus; hiding it must release focus back to the active window.
 - Providers are declared in the manifest (`manifest.md` §3.3). The host polls
-  them on independent threads and pushes a `state.reset` snapshot on changes.
-  Only surfaces with the `providers` capability receive `snapshot.providers`
-  and may call `providers.*`. There is no provider mutation or arbitrary command
+  them on independent threads and pushes `providers.reset` to surfaces with the
+  `providers` capability when their values change (this does not trigger a full
+  `state.reset`). Only surfaces with the `providers` capability receive
+  `snapshot.providers` and may call `providers.*`. There is no provider mutation or arbitrary command
   method; command argv/path/interval are fixed by trusted manifest config.
 
 ## 5. Errors and limits

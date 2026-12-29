@@ -5,6 +5,7 @@
 // high-level template events only.
 
 type LayoutMode = "columns" | "grid" | "master";
+type VisualQuality = "full" | "balanced" | "minimal";
 
 interface LayoutState {
   mode: LayoutMode;
@@ -37,9 +38,12 @@ interface PersistedState {
   gap: number;
   inputPolicy: InputPolicy;
   windowRules: WindowRule[];
+  quality: VisualQuality;
 }
 
 const MODES: LayoutMode[] = ["columns", "grid", "master"];
+const QUALITIES: VisualQuality[] = ["full", "balanced", "minimal"];
+const DEFAULT_QUALITY: VisualQuality = "full";
 const DEFAULT_STATE: LayoutState = { mode: "columns", gap: 12 };
 
 const DEFAULT_INPUT_POLICY: InputPolicy = {
@@ -68,6 +72,17 @@ const RULE_KEYS = [
   "consumeCloseKeys",
 ];
 const MAX_WINDOW_RULES = 64;
+
+function parseQuality(raw: unknown): VisualQuality | null {
+  const value =
+    raw && typeof raw === "object" && !Array.isArray(raw)
+      ? (raw as Record<string, unknown>).quality
+      : raw;
+  if (typeof value === "string" && (QUALITIES as string[]).includes(value)) {
+    return value as VisualQuality;
+  }
+  return null;
+}
 
 function sanitizeLayout(raw: unknown): LayoutState {
   const out: LayoutState = { mode: DEFAULT_STATE.mode, gap: DEFAULT_STATE.gap };
@@ -173,6 +188,7 @@ let state: PersistedState = {
   gap: initialLayout.gap,
   inputPolicy: sanitizeInputPolicy(loadedObj.inputPolicy, DEFAULT_INPUT_POLICY),
   windowRules: initialRules ?? [],
+  quality: parseQuality(loadedObj.quality) ?? DEFAULT_QUALITY,
 };
 
 function publish(): void {
@@ -185,8 +201,139 @@ function publish(): void {
       resizeMods: state.inputPolicy.resizeMods.slice(),
     },
     windowRules: state.windowRules.map((rule) => ({ ...rule })),
+    quality: state.quality,
   });
 }
+
+// ---------------------------------------------------------------------------
+// Workspace policy
+//
+// Core keeps `workspace: null` as "visible on all workspaces". WebDesk assigns
+// new windows to the currently active workspace unless a declarative window
+// rule explicitly controls `workspace` for that window.
+// ---------------------------------------------------------------------------
+const MAX_WORKSPACE_INDEX = 0xffffffff;
+let currentWorkspace = 0;
+let nextAssignmentToken = 0;
+const pendingWorkspaceAssignments = new Map<number, { token: number; workspace: number }>();
+
+function normalizeWorkspaceIndex(value: unknown): number | null {
+  const n = typeof value === "string" && value.trim() !== "" ? Number(value) : value;
+  if (typeof n !== "number" || !Number.isInteger(n) || n < 0 || n > MAX_WORKSPACE_INDEX) {
+    return null;
+  }
+  return n;
+}
+
+function workspaceFromPayload(payload: unknown): number | null {
+  if (payload && typeof payload === "object" && !Array.isArray(payload)) {
+    const obj = payload as Record<string, unknown>;
+    if ("index" in obj) return normalizeWorkspaceIndex(obj.index);
+    if ("workspace" in obj) return normalizeWorkspaceIndex(obj.workspace);
+    return null;
+  }
+  return normalizeWorkspaceIndex(payload);
+}
+
+function switchWorkspace(index: number): void {
+  const normalized = normalizeWorkspaceIndex(index);
+  if (normalized === null) return;
+  currentWorkspace = normalized;
+  Misty.setWorkspace(normalized);
+}
+
+function syncWorkspace(index: number): void {
+  const normalized = normalizeWorkspaceIndex(index);
+  if (normalized !== null && normalized !== currentWorkspace) {
+    currentWorkspace = normalized;
+    // Core already switched the active workspace; relayout with the corrected
+    // workspace so visible windows are laid out without stale windows from the
+    // previous workspace.
+    Misty.relayout();
+  }
+}
+
+function ruleHasWorkspaceAction(rule: WindowRule): boolean {
+  return Object.prototype.hasOwnProperty.call(rule, "workspace");
+}
+
+function ruleMatchesWindow(rule: WindowRule, win: MistyWindow): boolean {
+  const fields: Array<[string, string | undefined]> = [
+    ["appId", win.appId],
+    ["title", win.title],
+    ["cmd", win.cmd],
+  ];
+  for (const [key, value] of fields) {
+    if (!(key in rule)) continue;
+    const raw = rule[key];
+    const patterns =
+      typeof raw === "string"
+        ? [raw]
+        : Array.isArray(raw)
+          ? raw.filter((item): item is string => typeof item === "string")
+          : [];
+    if (patterns.length === 0) continue;
+    const haystack = String(value || "").toLowerCase();
+    if (!patterns.some((pattern) => haystack.includes(pattern.toLowerCase()))) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function windowRuleControlsWorkspace(win: MistyWindow): boolean {
+  return state.windowRules.some(
+    (rule) => ruleHasWorkspaceAction(rule) && ruleMatchesWindow(rule, win),
+  );
+}
+
+function scheduleWorkspaceAssignment(id: number, workspace: number, delayMs = 160): void {
+  const token = ++nextAssignmentToken;
+  pendingWorkspaceAssignments.set(id, { token, workspace });
+  Misty.sleep(delayMs)
+    .then(() => {
+      const pending = pendingWorkspaceAssignments.get(id);
+      if (!pending || pending.token !== token) return;
+      pendingWorkspaceAssignments.delete(id);
+      const win = (Misty.windows() || []).find((entry) => entry.id === id);
+      if (!win) return;
+      if (win.workspace !== null && win.workspace !== undefined) return;
+      if (windowRuleControlsWorkspace(win)) return;
+      Misty.setWindowFlags(id, { workspace: pending.workspace });
+    })
+    .catch(() => {
+      const pending = pendingWorkspaceAssignments.get(id);
+      if (pending && pending.token === token) pendingWorkspaceAssignments.delete(id);
+    });
+}
+
+Misty.on("window-opened", (ev) => {
+  if (!ev || typeof ev !== "object" || typeof ev.id !== "number") return;
+  scheduleWorkspaceAssignment(ev.id, currentWorkspace);
+});
+
+Misty.on("window-updated", (ev) => {
+  if (!ev || typeof ev !== "object" || typeof ev.id !== "number") return;
+  const pending = pendingWorkspaceAssignments.get(ev.id);
+  if (!pending) return;
+  // Metadata just became available; wait a little longer so Core's window
+  // rules can apply before deciding whether a default workspace is needed.
+  scheduleWorkspaceAssignment(ev.id, pending.workspace, 180);
+});
+
+Misty.on("window-closed", (ev) => {
+  if (ev && typeof ev === "object" && typeof ev.id === "number") {
+    pendingWorkspaceAssignments.delete(ev.id);
+  }
+});
+
+(globalThis as unknown as {
+  __webdeskWorkspace?: { set(index: number): void; sync(index: number): void; current(): number };
+}).__webdeskWorkspace = {
+  set: switchWorkspace,
+  sync: syncWorkspace,
+  current: () => currentWorkspace,
+};
 
 function persistAndRelayout(): void {
   Misty.saveState(state);
@@ -239,6 +386,19 @@ Misty.on("template-event", (ev) => {
       Misty.saveState(state);
     }
     publish();
+  } else if (ev.name === "ui.quality.set") {
+    const quality = parseQuality(ev.payload);
+    if (quality !== null) {
+      state.quality = quality;
+      Misty.saveState(state);
+    }
+    publish();
+  } else if (ev.name === "workspace.set") {
+    const index = workspaceFromPayload(ev.payload);
+    if (index !== null) switchWorkspace(index);
+  } else if (ev.name === "workspace.sync") {
+    const index = workspaceFromPayload(ev.payload);
+    if (index !== null) syncWorkspace(index);
   }
 });
 
@@ -263,6 +423,29 @@ function layoutAll(
 ): MistyPlacement[] {
   const list = Array.isArray(windows) ? windows : [];
   if (list.length === 0) return [];
+
+  // Core's layout input includes windows from the previous workspace until
+  // apply_placements hides them. Lay out only windows visible on the active
+  // workspace and emit hidden placements for the rest so Core hides them and
+  // never sizes the current workspace's windows using stale window counts.
+  const visible: MistyWindow[] = [];
+  const hiddenPlacements: MistyPlacement[] = [];
+  for (const win of list) {
+    const ws = win.workspace;
+    const belongs =
+      ws === null || ws === undefined || Number(ws) === currentWorkspace;
+    if (belongs) {
+      visible.push(win);
+    } else {
+      const x = Number.isFinite(win.x) ? Number(win.x) : 0;
+      const y = Number.isFinite(win.y) ? Number(win.y) : 0;
+      const w = Number.isFinite(win.w) && Number(win.w) >= 1 ? Number(win.w) : 1;
+      const h = Number.isFinite(win.h) && Number(win.h) >= 1 ? Number(win.h) : 1;
+      hiddenPlacements.push({ id: win.id, x, y, w, h, hidden: true } as MistyPlacement);
+    }
+  }
+  if (visible.length === 0) return hiddenPlacements;
+
   const outputList = Array.isArray(outputs) && outputs.length > 0
     ? outputs
     : focusedOutput
@@ -277,7 +460,7 @@ function layoutAll(
     : outputList[0]?.name ?? "";
 
   const groups = new Map<string, MistyWindow[]>();
-  for (const win of list) {
+  for (const win of visible) {
     let name =
       typeof win.output === "string" && byName.has(win.output) ? win.output : fallbackName;
     if (!byName.has(name) && byName.size > 0) {
@@ -296,7 +479,7 @@ function layoutAll(
       placements.push({ ...placement, output: outputName || placement.output });
     }
   }
-  return placements;
+  return placements.concat(hiddenPlacements);
 }
 
 (globalThis as { __misty_on_layout?: typeof layoutAll }).__misty_on_layout = layoutAll;

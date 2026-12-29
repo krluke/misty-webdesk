@@ -1,5 +1,8 @@
 interface MistyWindow {
   id: number;
+  title?: string;
+  appId?: string;
+  cmd?: string;
   x?: number;
   y?: number;
   w?: number;
@@ -32,6 +35,7 @@ interface MistyPlacement {
   w: number;
   h: number;
   output?: string;
+  hidden?: boolean;
 }
 
 interface MistyLayoutApi {
@@ -44,6 +48,9 @@ interface MistyTemplateEvent {
   type?: string;
   name?: string;
   payload?: unknown;
+  id?: number;
+  workspace?: number;
+  index?: number;
 }
 
 interface MistyApi {
@@ -52,8 +59,12 @@ interface MistyApi {
   saveState(state: unknown): boolean;
   publishTemplateState(state: unknown): unknown;
   relayout(): unknown;
+  windows(): MistyWindow[];
+  sleep(ms: number): Promise<void>;
   setInputPolicy(policy: unknown): unknown;
   setWindowRules(rules: unknown[]): unknown;
+  setWindowFlags(id: number, flags: unknown): unknown;
+  setWorkspace(index: number): unknown;
   on(type: string, cb: (event: MistyTemplateEvent) => void): () => void;
   log(level: string, ...args: unknown[]): void;
 }

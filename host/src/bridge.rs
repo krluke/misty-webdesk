@@ -236,6 +236,7 @@ struct MirrorInner {
     memory: Value,
     connected: bool,
     generation: u64,
+    stats_serial: u64,
     last_error: Option<String>,
 }
 
@@ -260,6 +261,7 @@ impl Mirror {
                 memory: json!({}),
                 connected: false,
                 generation: 0,
+                stats_serial: 0,
                 last_error: None,
             })),
         }
@@ -267,6 +269,18 @@ impl Mirror {
 
     pub fn generation(&self) -> u64 {
         self.inner.lock().map(|g| g.generation).unwrap_or(0)
+    }
+
+    pub fn stats_serial(&self) -> u64 {
+        self.inner.lock().map(|g| g.stats_serial).unwrap_or(0)
+    }
+
+    /// Snapshot for the lightweight `stats.reset` push channel.
+    pub fn stats_snapshot(&self) -> Value {
+        match self.inner.lock() {
+            Ok(g) => json!({ "cpu": g.cpu, "memory": g.memory }),
+            Err(_) => json!({}),
+        }
     }
 
     pub fn set_connected(&self, connected: bool, error: Option<String>) {
@@ -357,56 +371,135 @@ impl Mirror {
         }
     }
 
+    /// Apply one fetched state section, bumping `generation` only when its
+    /// content actually changed (or bridge connectivity/error state changed).
+    fn apply_section<F>(&self, section: &str, result: Result<Value, BridgeError>, apply: F)
+    where
+        F: FnOnce(&mut MirrorInner, Value) -> bool,
+    {
+        let Ok(mut g) = self.inner.lock() else {
+            return;
+        };
+        match result {
+            Ok(value) => {
+                let changed = apply(&mut g, value);
+                let recovered = !g.connected || g.last_error.is_some();
+                g.connected = true;
+                g.last_error = None;
+                if changed || recovered {
+                    g.generation = g.generation.wrapping_add(1);
+                }
+            }
+            Err(err) => {
+                let message = format!("{section}: {err}");
+                let changed = g.connected || g.last_error.as_deref() != Some(message.as_str());
+                g.connected = false;
+                g.last_error = Some(message);
+                if changed {
+                    g.generation = g.generation.wrapping_add(1);
+                }
+            }
+        }
+    }
+
+    pub fn refresh_windows(&self, client: &BridgeClient) {
+        let result = client.get_json("/api/windows");
+        self.apply_section("windows", result, |g, value| {
+            if g.windows == value {
+                false
+            } else {
+                g.windows = value;
+                true
+            }
+        });
+    }
+
+    pub fn refresh_outputs(&self, client: &BridgeClient) {
+        let result = client.get_json("/api/outputs");
+        self.apply_section("outputs", result, |g, value| {
+            if g.outputs == value {
+                false
+            } else {
+                g.outputs = value;
+                true
+            }
+        });
+    }
+
     pub fn refresh_state(&self, client: &BridgeClient) {
-        let windows = client.get_json("/api/windows");
-        let outputs = client.get_json("/api/outputs");
-        let state = client.get_json("/api/state");
-        let theme = client.get_json("/api/theme");
-        let template_state = client.get_json("/api/template/state");
-        let mut error = None;
-        let required_ok = windows.is_ok() && outputs.is_ok() && state.is_ok();
-        if let Err(e) = &windows {
-            error.get_or_insert_with(|| format!("windows: {e}"));
-        }
-        if let Err(e) = &outputs {
-            error.get_or_insert_with(|| format!("outputs: {e}"));
-        }
-        if let Err(e) = &state {
-            error.get_or_insert_with(|| format!("state: {e}"));
-        }
-        if let Ok(mut g) = self.inner.lock() {
-            if let Ok(v) = windows {
-                g.windows = v;
+        let result = client.get_json("/api/state");
+        self.apply_section("state", result, |g, value| {
+            if g.state == value {
+                false
+            } else {
+                g.state = value;
+                true
             }
-            if let Ok(v) = outputs {
-                g.outputs = v;
+        });
+    }
+
+    pub fn refresh_theme(&self, client: &BridgeClient) {
+        let result = client.get_json("/api/theme");
+        self.apply_section("theme", result, |g, value| {
+            if g.theme == value {
+                false
+            } else {
+                g.theme = value;
+                true
             }
-            if let Ok(v) = state {
-                g.state = v;
+        });
+    }
+
+    pub fn refresh_template_state(&self, client: &BridgeClient) {
+        let result = client.get_json("/api/template/state");
+        self.apply_section("template state", result, |g, value| {
+            if g.template_state == value {
+                false
+            } else {
+                g.template_state = value;
+                true
             }
-            if let Ok(v) = theme {
-                g.theme = v;
+        });
+    }
+
+    /// Update template state directly from the SSE `template-state` event so
+    /// no extra HTTP round-trip is needed.
+    pub fn set_template_state_from_event(&self, event: &Value) {
+        let value = json!({
+            "template": event.get("template").cloned().unwrap_or(Value::Null),
+            "revision": event.get("revision").cloned().unwrap_or(json!(0)),
+            "state": event.get("state").cloned().unwrap_or(Value::Null),
+        });
+        self.apply_section("template state", Ok(value), |g, value| {
+            if g.template_state == value {
+                false
+            } else {
+                g.template_state = value;
+                true
             }
-            if let Ok(v) = template_state {
-                g.template_state = v;
-            }
-            g.connected = required_ok;
-            g.last_error = if required_ok { None } else { error };
-            g.generation = g.generation.wrapping_add(1);
-        }
+        });
     }
 
     pub fn refresh_stats(&self, client: &BridgeClient) {
         let cpu = client.get_json("/api/stats/cpu");
         let memory = client.get_json("/api/stats/memory");
         if let Ok(mut g) = self.inner.lock() {
+            let mut changed = false;
             if let Ok(v) = cpu {
-                g.cpu = v;
+                if g.cpu != v {
+                    g.cpu = v;
+                    changed = true;
+                }
             }
             if let Ok(v) = memory {
-                g.memory = v;
+                if g.memory != v {
+                    g.memory = v;
+                    changed = true;
+                }
             }
-            g.generation = g.generation.wrapping_add(1);
+            if changed {
+                g.stats_serial = g.stats_serial.wrapping_add(1);
+            }
         }
     }
 
@@ -505,5 +598,79 @@ impl Mirror {
                 "error": last_error,
             },
         })
+    }
+}
+
+#[cfg(test)]
+mod mirror_tests {
+    use super::{BridgeError, Mirror};
+    use serde_json::json;
+
+    #[test]
+    fn section_updates_only_bump_generation_on_change() {
+        let mirror = Mirror::new();
+        mirror.set_connected(true, None);
+        let start = mirror.generation();
+
+        mirror.apply_section("windows", Ok(json!([])), |g, value| {
+            if g.windows == value {
+                false
+            } else {
+                g.windows = value;
+                true
+            }
+        });
+        assert_eq!(mirror.generation(), start);
+
+        mirror.apply_section("windows", Ok(json!([{ "id": 1 }])), |g, value| {
+            if g.windows == value {
+                false
+            } else {
+                g.windows = value;
+                true
+            }
+        });
+        assert_eq!(mirror.generation(), start + 1);
+
+        mirror.apply_section("windows", Ok(json!([{ "id": 1 }])), |g, value| {
+            if g.windows == value {
+                false
+            } else {
+                g.windows = value;
+                true
+            }
+        });
+        assert_eq!(mirror.generation(), start + 1);
+    }
+
+    #[test]
+    fn section_errors_and_recovery_affect_connectivity() {
+        let mirror = Mirror::new();
+        let start = mirror.generation();
+        mirror.apply_section(
+            "state",
+            Err(BridgeError {
+                status: None,
+                message: "offline".into(),
+            }),
+            |g, value| {
+                g.state = value;
+                true
+            },
+        );
+        assert_eq!(mirror.generation(), start + 1);
+
+        mirror.apply_section("state", Ok(json!({ "workspace": 1 })), |g, value| {
+            if g.state == value {
+                false
+            } else {
+                g.state = value;
+                true
+            }
+        });
+        assert_eq!(mirror.generation(), start + 2);
+        let snapshot = mirror.snapshot("panel");
+        assert_eq!(snapshot["workspaces"]["active"], 1);
+        assert_eq!(snapshot["host"]["bridge"], "connected");
     }
 }
