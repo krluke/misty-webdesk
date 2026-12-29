@@ -151,6 +151,18 @@ console.log(`MISTY_FRAMES_SKIPPED_DELTA=${skipped}`);
 console.log(`MISTY_LAST_FRAME_MS=${aframe.last_frame_ms ?? "null"}`);
 console.log(`MISTY_OVERLAY_MS=${aframe.overlay_ms ?? "null"}`);
 console.log(`MISTY_FPS=${aframe.fps ?? "null"}`);
+const maxCpu = process.env.PERF_MAX_IDLE_CPU_PCT;
+const maxPssMb = process.env.PERF_MAX_IDLE_PSS_MB;
+let failed = false;
+if (maxCpu && cpuPct > Number(maxCpu)) {
+  console.error(`FAIL: idle CPU ${cpuPct.toFixed(2)}% > PERF_MAX_IDLE_CPU_PCT=${maxCpu}`);
+  failed = true;
+}
+if (maxPssMb && a.pss_kb > Number(maxPssMb) * 1024) {
+  console.error(`FAIL: idle PSS ${Math.round(a.pss_kb / 1024)} MB > PERF_MAX_IDLE_PSS_MB=${maxPssMb}`);
+  failed = true;
+}
+if (failed) process.exit(1);
 NODE
 
 # Full-screen CSS animation fixture: reuse the same nested Misty session and
@@ -224,4 +236,16 @@ console.log(`ANIMATION_MISTY_FRAMES_DELTA=${frames}`);
 console.log(`ANIMATION_MISTY_FRAMES_SKIPPED_DELTA=${skipped}`);
 console.log(`ANIMATION_MISTY_LAST_FRAME_MS=${aframe.last_frame_ms ?? "null"}`);
 console.log(`ANIMATION_MISTY_FPS=${aframe.fps ?? "null"}`);
+const maxCpu = process.env.PERF_MAX_ANIM_CPU_PCT;
+const maxPssMb = process.env.PERF_MAX_ANIM_PSS_MB;
+let failed = false;
+if (maxCpu && cpuPct > Number(maxCpu)) {
+  console.error(`FAIL: animation CPU ${cpuPct.toFixed(2)}% > PERF_MAX_ANIM_CPU_PCT=${maxCpu}`);
+  failed = true;
+}
+if (maxPssMb && a.pss_kb > Number(maxPssMb) * 1024) {
+  console.error(`FAIL: animation PSS ${Math.round(a.pss_kb / 1024)} MB > PERF_MAX_ANIM_PSS_MB=${maxPssMb}`);
+  failed = true;
+}
+if (failed) process.exit(1);
 NODE

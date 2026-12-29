@@ -4,6 +4,10 @@
 
 ### Added
 
+- Performance regression gates: `scripts/perf-host.sh` accepts
+  `PERF_MAX_IDLE_CPU_PCT`, `PERF_MAX_IDLE_PSS_MB`, `PERF_MAX_ANIM_CPU_PCT`,
+  and `PERF_MAX_ANIM_PSS_MB`; baseline numbers are recorded in
+  `docs/performance.md`.
 - SDK partial-event API: `onStats`, `onProviders`, and `onVisibility` were
   added alongside `stats.snapshot()`. The SDK merges `stats.reset` /
   `providers.reset` into `snapshot()` without triggering `onState`, and the
