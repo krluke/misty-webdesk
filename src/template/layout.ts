@@ -321,6 +321,16 @@ Misty.on("window-updated", (ev) => {
   scheduleWorkspaceAssignment(ev.id, pending.workspace, 180);
 });
 
+Misty.on("state-changed", (ev) => {
+  if (!ev || typeof ev !== "object" || typeof ev.workspace !== "number") return;
+  const ws = normalizeWorkspaceIndex(ev.workspace);
+  if (ws === null || ws === currentWorkspace) return;
+  currentWorkspace = ws;
+  if (typeof Misty.workspace !== "function") {
+    Misty.relayout();
+  }
+});
+
 Misty.on("window-closed", (ev) => {
   if (ev && typeof ev === "object" && typeof ev.id === "number") {
     pendingWorkspaceAssignments.delete(ev.id);
@@ -424,16 +434,27 @@ function layoutAll(
   const list = Array.isArray(windows) ? windows : [];
   if (list.length === 0) return [];
 
-  // Core's layout input includes windows from the previous workspace until
-  // apply_placements hides them. Lay out only windows visible on the active
-  // workspace and emit hidden placements for the rest so Core hides them and
-  // never sizes the current workspace's windows using stale window counts.
+  let activeWorkspace = currentWorkspace;
+  if (typeof Misty.workspace === "function") {
+    try {
+      const coreWorkspace = normalizeWorkspaceIndex(Misty.workspace());
+      if (coreWorkspace !== null) {
+        activeWorkspace = coreWorkspace;
+        currentWorkspace = coreWorkspace;
+      }
+    } catch (_) {}
+  }
+
+  // Core's layout input can include windows from the previous workspace in
+  // older cores; lay out only windows visible on the active workspace and emit
+  // hidden placements for the rest so Core hides them and never sizes the
+  // current workspace's windows using stale window counts.
   const visible: MistyWindow[] = [];
   const hiddenPlacements: MistyPlacement[] = [];
   for (const win of list) {
     const ws = win.workspace;
     const belongs =
-      ws === null || ws === undefined || Number(ws) === currentWorkspace;
+      ws === null || ws === undefined || Number(ws) === activeWorkspace;
     if (belongs) {
       visible.push(win);
     } else {

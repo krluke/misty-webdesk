@@ -59,6 +59,7 @@ function makeContext(initialState = null) {
       return true;
     },
     windows: () => windowList.map((win) => ({ ...win })),
+    workspace: () => resolvedWorkspace,
     sleep: () => Promise.resolve(),
     setWorkspace: (index) => {
       resolvedWorkspace = Number(index);
@@ -93,6 +94,9 @@ function makeContext(initialState = null) {
     emit: (type, ev) => (events.get(type) || []).forEach((cb) => cb(ev)),
     setWindows: (list) => {
       windowList = list.map((win) => ({ ...win }));
+    },
+    setCoreWorkspace: (index) => {
+      resolvedWorkspace = Number(index);
     },
     state: () => ({
       published,
@@ -271,6 +275,36 @@ test("layout hides windows that belong to other workspaces", () => {
   assert.equal(byId.get(3).hidden, undefined);
   assert.deepEqual(byId.get(2), { id: 2, x: 0, y: 0, w: 954, h: 1080, output: "eDP-1" });
   assert.deepEqual(byId.get(3), { id: 3, x: 966, y: 0, w: 954, h: 1080, output: "eDP-1" });
+});
+
+test("layout treats Core workspace getter as the source of truth", () => {
+  const { context, setCoreWorkspace } = makeContext();
+  setCoreWorkspace(4);
+  const output = {
+    name: "eDP-1",
+    active: true,
+    w: 1920,
+    h: 1080,
+    usableX: 0,
+    usableY: 40,
+    usableW: 1920,
+    usableH: 1040,
+  };
+  const windows = [
+    { id: 1, workspace: 0, x: 0, y: 40, w: 100, h: 100, output: "eDP-1" },
+    { id: 2, workspace: 4, x: 0, y: 40, w: 100, h: 100, output: "eDP-1" },
+  ];
+  const placements = plain(context.__misty_on_layout(windows, output, [output]));
+  const byId = new Map(placements.map((p) => [p.id, p]));
+  assert.equal(byId.get(1).hidden, true);
+  assert.equal(byId.get(2).hidden, undefined);
+});
+
+test("state-changed workspace event syncs template workspace without extra relayout", () => {
+  const { emit, state } = makeContext();
+  const before = state().relayoutCalls;
+  emit("state-changed", { type: "state-changed", workspace: 2, domains: ["workspace"] });
+  assert.equal(state().relayoutCalls, before);
 });
 
 test("new windows are assigned to the current workspace after settling", async () => {

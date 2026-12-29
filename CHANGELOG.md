@@ -4,6 +4,9 @@
 
 ### Added
 
+- Workspace integration with Core: the template reads `Misty.workspace()` as
+  the authoritative active workspace, follows `state-changed.workspace`, and
+  Core now hides stale-workspace windows before running JS layout.
 - Overlay/surface lifecycle cache: `hiddenCacheMs` on a manifest surface keeps
   a hidden WebView warm (window unmapped, snapshots paused) for a bounded time,
   so repeated show/hide cycles avoid respawning the WebKit process. The

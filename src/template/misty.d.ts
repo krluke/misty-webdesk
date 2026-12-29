@@ -60,6 +60,7 @@ interface MistyApi {
   publishTemplateState(state: unknown): unknown;
   relayout(): unknown;
   windows(): MistyWindow[];
+  workspace(): number;
   sleep(ms: number): Promise<void>;
   setInputPolicy(policy: unknown): unknown;
   setWindowRules(rules: unknown[]): unknown;
