@@ -330,6 +330,24 @@ let pendingTimer = null;
 let activeWindowLabel = "No active window";
 let panelNoticeTimer = null;
 
+function wireWorkspaceKeyNav(buttons, activate) {
+  buttons.forEach((button, index) => {
+    button.addEventListener("keydown", (ev) => {
+      let next = null;
+      if (ev.key === "ArrowRight" || ev.key === "ArrowDown") next = (index + 1) % buttons.length;
+      else if (ev.key === "ArrowLeft" || ev.key === "ArrowUp") next = (index - 1 + buttons.length) % buttons.length;
+      else if (ev.key === "Home") next = 0;
+      else if (ev.key === "End") next = buttons.length - 1;
+      else return;
+      ev.preventDefault();
+      const target = buttons[next];
+      if (!target) return;
+      target.focus();
+      if (activate) activate(target);
+    });
+  });
+}
+
 function updateWorkspaceButtons(buttons, activeWs, windows) {
   for (const button of buttons) {
     const index = Number(button.dataset.ws);
@@ -486,6 +504,7 @@ function renderPanel() {
     strip.append(button);
     wsButtons.push(button);
   }
+  wireWorkspaceKeyNav(wsButtons, (button) => panelSwitchWorkspace(Number(button.dataset.ws)));
 
   const layoutIcon = el("span", { class: "layout-icon" }, [icon(MODE_META.columns.icon)]);
   const layoutText = el("strong", { class: "layout-text", text: "columns" });
@@ -523,12 +542,14 @@ function renderPanel() {
     type: "button",
     "data-testid": "gap-down",
     title: "Decrease gap",
+    "aria-label": "Decrease gap",
   }, [icon("minus")]);
   const gapUp = el("button", {
     class: "mini-btn",
     type: "button",
     "data-testid": "gap-up",
     title: "Increase gap",
+    "aria-label": "Increase gap",
   }, [icon("plus")]);
   const gapControl = el("div", { class: "gap-control" }, [
     gapDown,
@@ -1235,6 +1256,7 @@ function renderOverlay() {
     class: "ov-close",
     type: "button",
     title: "Close overview (Esc)",
+    "aria-label": "Close overview",
   }, [icon("close"), el("span", { text: "Close" }), el("kbd", { text: "Esc" })]);
   closeBtn.addEventListener("click", hideOverlay);
 
@@ -1274,6 +1296,7 @@ function renderOverlay() {
     wsTiles.push(tile);
     wsGrid.append(tile);
   }
+  wireWorkspaceKeyNav(wsTiles, null);
   const workspaceBadge = el("span", { class: "card-badge", text: "0 in use" });
   const wsCard = el("section", { class: "card card-ws" }, [
     el("div", { class: "card-head" }, [
@@ -1330,8 +1353,8 @@ function renderOverlay() {
     "aria-label": "Layout gap",
   });
   const gapValue = el("span", { class: "gap-value-pill", text: "12 px" });
-  const gapMinus = el("button", { class: "mini-btn", type: "button", title: "Decrease gap" }, [icon("minus")]);
-  const gapPlus = el("button", { class: "mini-btn", type: "button", title: "Increase gap" }, [icon("plus")]);
+  const gapMinus = el("button", { class: "mini-btn", type: "button", title: "Decrease gap", "aria-label": "Decrease gap" }, [icon("minus")]);
+  const gapPlus = el("button", { class: "mini-btn", type: "button", title: "Increase gap", "aria-label": "Increase gap" }, [icon("plus")]);
   const layoutBadge = el("span", { class: "card-badge", text: "Columns" });
   const policyLine = el("div", { class: "policy-line", text: "Loading policy…" });
 

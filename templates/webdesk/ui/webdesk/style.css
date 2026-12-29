@@ -30,6 +30,17 @@ html, body {
 button, input, select { font: inherit; }
 button { color: inherit; cursor: pointer; }
 button, input, select { -webkit-tap-highlight-color: transparent; }
+button:focus-visible,
+select:focus-visible,
+input:focus-visible,
+[tabindex]:focus-visible {
+  outline: 2px solid var(--ws-accent, #7cc0ff);
+  outline-offset: 2px;
+}
+.win-ws:focus-visible {
+  outline: 2px solid var(--ws-accent);
+  outline-offset: 1px;
+}
 .ico {
   display: inline-flex;
   align-items: center;
@@ -1076,5 +1087,21 @@ html.surface-hidden *::after {
     animation-duration: 1ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 1ms !important;
+  }
+}
+@media (prefers-contrast: more) {
+  :root {
+    --muted: #c8d8ee;
+    --border: rgba(205, 224, 255, 0.42);
+  }
+  .panel,
+  .card,
+  .ov-head,
+  .pill,
+  .ws-btn,
+  .ws-tile,
+  .win-act,
+  .mode-btn {
+    border-color: rgba(205, 224, 255, 0.36) !important;
   }
 }
