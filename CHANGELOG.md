@@ -4,6 +4,11 @@
 
 ### Added
 
+- Workspace-specific layout policy: `layout.set` / `layout.cycle` now persist
+  `mode` / `gap` per workspace in `workspaceLayouts`; switching workspaces
+  restores and publishes that workspace's layout (with the previous single
+  layout as fallback for untouched workspaces). Includes template tests and
+  mock support.
 - Performance regression gates: `scripts/perf-host.sh` accepts
   `PERF_MAX_IDLE_CPU_PCT`, `PERF_MAX_IDLE_PSS_MB`, `PERF_MAX_ANIM_CPU_PCT`,
   and `PERF_MAX_ANIM_PSS_MB`; baseline numbers are recorded in

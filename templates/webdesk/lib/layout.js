@@ -33,6 +33,7 @@ const RULE_KEYS = [
     "consumeCloseKeys",
 ];
 const MAX_WINDOW_RULES = 64;
+const MAX_WORKSPACE_LAYOUTS = 256;
 function parseQuality(raw) {
     const value = raw && typeof raw === "object" && !Array.isArray(raw)
         ? raw.quality
@@ -134,6 +135,24 @@ function sanitizeRules(raw) {
     }
     return out;
 }
+function sanitizeWorkspaceLayouts(raw) {
+    const out = {};
+    if (!raw || typeof raw !== "object" || Array.isArray(raw))
+        return out;
+    for (const [key, value] of Object.entries(raw)) {
+        if (Object.keys(out).length >= MAX_WORKSPACE_LAYOUTS)
+            break;
+        if (!/^(0|[1-9][0-9]*)$/.test(key))
+            continue;
+        const index = Number(key);
+        if (!Number.isSafeInteger(index) || index > 0xffffffff)
+            continue;
+        if (!value || typeof value !== "object" || Array.isArray(value))
+            continue;
+        out[String(index)] = sanitizeLayout(value);
+    }
+    return out;
+}
 const loadedRaw = Misty.loadState();
 const loadedObj = loadedRaw && typeof loadedRaw === "object" && !Array.isArray(loadedRaw)
     ? loadedRaw
@@ -143,13 +162,28 @@ const initialRules = sanitizeRules(loadedObj.windowRules);
 let state = {
     mode: initialLayout.mode,
     gap: initialLayout.gap,
+    workspaceLayouts: sanitizeWorkspaceLayouts(loadedObj.workspaceLayouts),
     inputPolicy: sanitizeInputPolicy(loadedObj.inputPolicy, DEFAULT_INPUT_POLICY),
     windowRules: initialRules ?? [],
     quality: parseQuality(loadedObj.quality) ?? DEFAULT_QUALITY,
 };
+let currentWorkspace = 0;
+function layoutForWorkspace(index) {
+    const override = state.workspaceLayouts[String(index)];
+    return override
+        ? { mode: override.mode, gap: override.gap }
+        : { mode: state.mode, gap: state.gap };
+}
 function publish() {
+    const workspaceLayouts = {};
+    for (const key of Object.keys(state.workspaceLayouts).sort((a, b) => Number(a) - Number(b))) {
+        const entry = state.workspaceLayouts[key];
+        workspaceLayouts[key] = { mode: entry.mode, gap: entry.gap };
+    }
     Misty.publishTemplateState({
-        layout: { mode: state.mode, gap: state.gap },
+        layout: layoutForWorkspace(currentWorkspace),
+        workspace: currentWorkspace,
+        workspaceLayouts,
         modes: MODES.slice(),
         inputPolicy: {
             ...state.inputPolicy,
@@ -168,7 +202,6 @@ function publish() {
 // rule explicitly controls `workspace` for that window.
 // ---------------------------------------------------------------------------
 const MAX_WORKSPACE_INDEX = 0xffffffff;
-let currentWorkspace = 0;
 let nextAssignmentToken = 0;
 const pendingWorkspaceAssignments = new Map();
 function normalizeWorkspaceIndex(value) {
@@ -195,11 +228,13 @@ function switchWorkspace(index) {
         return;
     currentWorkspace = normalized;
     Misty.setWorkspace(normalized);
+    publish();
 }
 function syncWorkspace(index) {
     const normalized = normalizeWorkspaceIndex(index);
     if (normalized !== null && normalized !== currentWorkspace) {
         currentWorkspace = normalized;
+        publish();
         // Core already switched the active workspace; relayout with the corrected
         // workspace so visible windows are laid out without stale windows from the
         // previous workspace.
@@ -282,6 +317,7 @@ Misty.on("state-changed", (ev) => {
     if (ws === null || ws === currentWorkspace)
         return;
     currentWorkspace = ws;
+    publish();
     if (typeof Misty.workspace !== "function") {
         Misty.relayout();
     }
@@ -305,26 +341,36 @@ function applyPatch(patch) {
     if (!patch || typeof patch !== "object")
         return false;
     const obj = patch;
+    const current = layoutForWorkspace(currentWorkspace);
+    const next = { mode: current.mode, gap: current.gap };
     let changed = false;
     if (typeof obj.mode === "string" && MODES.includes(obj.mode)) {
-        state.mode = obj.mode;
-        changed = true;
-    }
-    if (typeof obj.gap === "number" && Number.isFinite(obj.gap)) {
-        const gap = Math.max(0, Math.min(48, Math.round(obj.gap)));
-        if (gap !== state.gap) {
-            state.gap = gap;
+        if (obj.mode !== next.mode) {
+            next.mode = obj.mode;
             changed = true;
         }
     }
+    if (typeof obj.gap === "number" && Number.isFinite(obj.gap)) {
+        const gap = Math.max(0, Math.min(48, Math.round(obj.gap)));
+        if (gap !== next.gap) {
+            next.gap = gap;
+            changed = true;
+        }
+    }
+    if (changed)
+        state.workspaceLayouts[String(currentWorkspace)] = next;
     return changed;
 }
 Misty.on("template-event", (ev) => {
     if (!ev || typeof ev !== "object")
         return;
     if (ev.name === "layout.cycle") {
-        const idx = MODES.indexOf(state.mode);
-        state.mode = MODES[(idx + 1) % MODES.length];
+        const current = layoutForWorkspace(currentWorkspace);
+        const idx = MODES.indexOf(current.mode);
+        state.workspaceLayouts[String(currentWorkspace)] = {
+            mode: MODES[(idx + 1) % MODES.length],
+            gap: current.gap,
+        };
         persistAndRelayout();
     }
     else if (ev.name === "layout.set") {
@@ -375,16 +421,17 @@ Misty.on("template-event", (ev) => {
 function layoutFor(windows, output) {
     if (windows.length === 0)
         return [];
-    if (state.mode === "grid") {
+    const layout = layoutForWorkspace(currentWorkspace);
+    if (layout.mode === "grid") {
         return Misty.layout.grid(windows, output, {
-            gap: state.gap,
+            gap: layout.gap,
             cols: Math.max(1, Math.ceil(Math.sqrt(windows.length))),
         });
     }
-    if (state.mode === "master") {
-        return Misty.layout.masterStack(windows, output, { gap: state.gap });
+    if (layout.mode === "master") {
+        return Misty.layout.masterStack(windows, output, { gap: layout.gap });
     }
-    return Misty.layout.columns(windows, output, { gap: state.gap });
+    return Misty.layout.columns(windows, output, { gap: layout.gap });
 }
 function layoutAll(windows, focusedOutput, outputs) {
     const list = Array.isArray(windows) ? windows : [];

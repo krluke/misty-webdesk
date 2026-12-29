@@ -251,12 +251,15 @@ The reference `webdesk` Template also handles policy commands via
 `template.command`: `layout.set` / `layout.cycle` / `layout.get` (layout policy),
 `input.policy.set` (drag/resize buttons+modifiers and click policy; applies
 `Misty.setInputPolicy`), and `window.rules.set` (declarative rules; applies
-`Misty.setWindowRules`). The Template publishes `layout`, `modes`, `inputPolicy`
-and `windowRules` in its template state, and validates/sanitizes command payloads
-before saving/applying them. Dragging/resizing floating windows is a Misty native
-input feature configured by `inputPolicy` (`dragButton`/`dragMods`,
-`resizeButton`/`resizeMods`); keybindings remain in `config.js`
-(`Misty.setKeybinds`).
+`Misty.setWindowRules`). The Template publishes `layout`, `workspace`,
+`workspaceLayouts`, `modes`, `inputPolicy` and `windowRules` in its template
+state, and validates/sanitizes command payloads before saving/applying them.
+Layout policy (`mode` / `gap`) is stored per workspace in `workspaceLayouts`
+(keyed by workspace index); `layout` always reflects the active workspace, so
+switching workspaces restores that workspace's layout and publishes it to the
+UI. Dragging/resizing floating windows is a Misty native input feature configured
+by `inputPolicy` (`dragButton`/`dragMods`, `resizeButton`/`resizeMods`);
+keybindings remain in `config.js` (`Misty.setKeybinds`).
 
 ### 4.3 Apps
 

@@ -278,7 +278,12 @@ export function createMockWebdesk(options = {}) {
     template: {
       template: "webdesk",
       revision: 1,
-      state: { layout: { mode: "columns", gap: 12 }, modes: MODES.slice() },
+      state: {
+        layout: { mode: "columns", gap: 12 },
+        workspace: 0,
+        workspaceLayouts: {},
+        modes: MODES.slice(),
+      },
     },
     apps: [
       { id: "foot", name: "foot", exec: "foot", icon: "terminal", categories: ["System"] },
@@ -344,19 +349,57 @@ export function createMockWebdesk(options = {}) {
       }
     }
   }
+  const baseLayout = { mode: "columns", gap: 12 };
+  function activeWorkspaceIndex() {
+    const value = Number(snapshot.workspaces && snapshot.workspaces.active);
+    return Number.isInteger(value) && value >= 0 ? value : 0;
+  }
+  function layoutForWorkspace(index) {
+    const layouts = snapshot.template?.state?.workspaceLayouts || {};
+    const entry = layouts[String(index)];
+    return entry ? { ...entry } : { ...baseLayout };
+  }
   function updateLayout(fn) {
-    const current = snapshot.template?.state?.layout || { mode: "columns", gap: 12 };
+    const workspace = activeWorkspaceIndex();
+    const current = layoutForWorkspace(workspace);
     const next = fn(current);
+    const workspaceLayouts = {
+      ...(snapshot.template?.state?.workspaceLayouts || {}),
+      [String(workspace)]: next,
+    };
     snapshot = {
       ...snapshot,
       template: {
         ...snapshot.template,
         revision: (snapshot.template?.revision || 0) + 1,
-        state: { ...(snapshot.template?.state || {}), layout: next, modes: MODES.slice() },
+        state: {
+          ...(snapshot.template?.state || {}),
+          layout: next,
+          workspace,
+          workspaceLayouts,
+          modes: MODES.slice(),
+        },
       },
     };
     notify();
     return { accepted: true };
+  }
+  function setActiveWorkspace(index) {
+    const workspace = Number(index);
+    snapshot = {
+      ...snapshot,
+      workspaces: { ...snapshot.workspaces, active: workspace },
+      template: {
+        ...snapshot.template,
+        state: {
+          ...snapshot.template.state,
+          workspace,
+          layout: layoutForWorkspace(workspace),
+        },
+      },
+    };
+    notify();
+    return { ok: true };
   }
   const WINDOW_FLAG_KEYS = ["floating", "minimized", "alwaysOnTop", "workspace"];
   function validRect(rect) {
@@ -543,12 +586,7 @@ export function createMockWebdesk(options = {}) {
     },
     workspace: {
       async activate(index) {
-        snapshot = {
-          ...snapshot,
-          workspaces: { ...snapshot.workspaces, active: Number(index) },
-        };
-        notify();
-        return { ok: true };
+        return setActiveWorkspace(index);
       },
     },
     template: {
@@ -570,12 +608,7 @@ export function createMockWebdesk(options = {}) {
         if (name === "workspace.set" && payload && typeof payload === "object") {
           const index = Number(payload.index);
           if (Number.isInteger(index) && index >= 0) {
-            snapshot = {
-              ...snapshot,
-              workspaces: { ...snapshot.workspaces, active: index },
-            };
-            notify();
-            return { ok: true };
+            return setActiveWorkspace(index);
           }
         }
         if (name === "workspace.sync") return { ok: true };

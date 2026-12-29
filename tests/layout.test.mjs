@@ -142,7 +142,7 @@ test("template layout events update persisted state and request relayout", () =>
   emit("template-event", { name: "layout.set", payload: { mode: "grid", gap: 24 } });
   assert.equal(state().published.layout.mode, "grid");
   assert.equal(state().published.layout.gap, 24);
-  assert.equal(state().saved.gap, 24);
+  assert.equal(state().saved.workspaceLayouts["0"].gap, 24);
   assert.equal(state().relayoutCalls, 1);
   emit("template-event", { name: "layout.cycle" });
   assert.equal(state().published.layout.mode, "master");
@@ -248,6 +248,53 @@ test("template workspace events switch, sync and relayout", () => {
   assert.equal(state().relayoutCalls, before + 1);
   emit("template-event", { name: "workspace.sync", payload: 3 });
   assert.equal(state().relayoutCalls, before + 1);
+});
+
+test("workspace layout policy persists and restores per workspace", () => {
+  const ctx = makeContext();
+  const output = {
+    name: "eDP-1",
+    active: true,
+    w: 1000,
+    h: 600,
+    usableX: 0,
+    usableY: 40,
+    usableW: 1000,
+    usableH: 600,
+  };
+
+  ctx.emit("template-event", { name: "layout.set", payload: { mode: "master", gap: 20 } });
+  assert.equal(ctx.state().published.layout.mode, "master");
+  assert.equal(ctx.state().published.layout.gap, 20);
+  assert.equal(ctx.state().published.workspace, 0);
+  assert.equal(ctx.state().published.workspaceLayouts["0"].mode, "master");
+
+  const windows0 = [
+    { id: 1, workspace: 0, x: 0, y: 40, w: 100, h: 100, output: "eDP-1" },
+    { id: 2, workspace: 0, x: 0, y: 40, w: 100, h: 100, output: "eDP-1" },
+  ];
+  const placements0 = plain(ctx.context.__misty_on_layout(windows0, output, [output]));
+  assert.ok(placements0.some((entry) => entry.x > 0));
+
+  ctx.emit("template-event", { name: "workspace.set", payload: { index: 2 } });
+  assert.equal(ctx.state().published.workspace, 2);
+  assert.equal(ctx.state().published.layout.mode, "columns");
+  assert.equal(ctx.state().published.layout.gap, 12);
+
+  ctx.emit("template-event", { name: "layout.set", payload: { mode: "grid", gap: 4 } });
+  assert.equal(ctx.state().published.layout.mode, "grid");
+  assert.equal(ctx.state().published.workspaceLayouts["2"].mode, "grid");
+
+  ctx.emit("template-event", { name: "workspace.set", payload: { index: 0 } });
+  assert.equal(ctx.state().published.layout.mode, "master");
+  assert.equal(ctx.state().published.layout.gap, 20);
+
+  const restored = makeContext(ctx.state().saved);
+  const layouts = restored.state().published.workspaceLayouts;
+  assert.equal(layouts["0"].mode, "master");
+  assert.equal(layouts["0"].gap, 20);
+  assert.equal(layouts["2"].mode, "grid");
+  assert.equal(layouts["2"].gap, 4);
 });
 
 test("layout hides windows that belong to other workspaces", () => {

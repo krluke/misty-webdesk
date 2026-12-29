@@ -105,6 +105,22 @@ test("window management commands update mock window flags and geometry", async (
   off();
 });
 
+test("mock restores layout per workspace and publishes workspaceLayouts", async () => {
+  const w = createMockWebdesk({ surface: "panel" });
+  await w.ready;
+  await w.template.command("layout.set", { mode: "master", gap: 20 });
+  assert.equal(w.snapshot().template.state.layout.mode, "master");
+  assert.equal(w.snapshot().template.state.workspaceLayouts["0"].gap, 20);
+  await w.workspace.activate(2);
+  assert.equal(w.snapshot().template.state.workspace, 2);
+  assert.equal(w.snapshot().template.state.layout.mode, "columns");
+  assert.equal(w.snapshot().template.state.layout.gap, 12);
+  await w.template.command("layout.set", { mode: "grid", gap: 4 });
+  await w.workspace.activate(0);
+  assert.equal(w.snapshot().template.state.layout.mode, "master");
+  assert.equal(w.snapshot().template.state.layout.gap, 20);
+});
+
 test("mock emits lightweight stats, providers, and surface visibility events", async () => {
   const w = createMockWebdesk({ surface: "overlay" });
   await w.ready;
