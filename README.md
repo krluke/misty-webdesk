@@ -24,6 +24,8 @@ HTML / CSS / JavaScript / TypeScript で構築するためのプロジェクト�
 >
 > Design docs: [host protocol](docs/protocol.md) /
 > [template manifest](docs/manifest.md) /
+> [Template guide](docs/template-guide.md) /
+> [daily operations guide](docs/operations.md) /
 > [security model](docs/security.md) /
 > [security verification checklist](docs/security-checklist.md) /
 > [rich content note](docs/rich-content.md) /

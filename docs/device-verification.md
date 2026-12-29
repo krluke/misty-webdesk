@@ -41,12 +41,17 @@ EXPECT_OUTPUTS=2          # if two outputs should be connected
 EXPECT_SCALE=1.25         # check fractional scale on at least one output
 EXPECT_FCITX5=1           # require fcitx5 to be running
 WEBDESK_TEMPLATE=webdesk  # expected active template (default)
+EXPECT_MANIFEST_FEATURES=1  # require native background + hiddenCacheMs (reference template)
 ```
 
 The script requires `curl` and `python3` (no Node.js needed on the device). It
 never prints the bridge token and never modifies the session. It checks:
 
 - bridge `/api/version`, active template `webdesk`, published template layout;
+- Template state publishes `workspace` and `workspaceLayouts` (per-workspace
+  layout policy), and matches `/api/state.workspace`;
+- active reference template manifest features (`/api/templates` item dir):
+  background `engine: "native"` and overlay `hiddenCacheMs > 0`;
 - `/api/outputs` usable area (`usableY > 0`, panel reservation);
 - `/api/layers` has `webdesk-background` and a top `webdesk-panel` with
   `exclusive_zone=40` (one per output);
@@ -64,13 +69,23 @@ Run these in the active WebDesk session:
 
 1. **Panel / Overview**: click `Overview` in the panel; the overlay appears.
    Press `Esc` or click `Close`; overlay disappears and focus returns to the
-   previously active normal window.
-2. **Template layout**: click the layout mode and +/- gap buttons in the panel
-   (and in the overlay). Windows reflow; `/api/template/state` reflects the
-   layout revision/state.
-3. **Workspace / windows**: click workspace buttons and a window row in the
-   overview; workspace/window focus changes through Misty.
-4. **Launcher / IME**: the WebDesk session wrapper auto-starts the configured
+   previously active normal window. Open it again immediately: the warm
+   `hiddenCacheMs` WebView should reappear without a reload flash, and
+   `host.diagnostics` should briefly report `hidden: false` after `show`.
+2. **Template layout / workspace policy**: click the layout mode and +/- gap
+   buttons in the panel (and in the overlay). Windows reflow;
+   `/api/template/state` reflects the layout revision/state. Switch to another
+   workspace, change its layout, then switch back: each workspace restores its
+   own mode/gap and `workspaceLayouts` contains both entries.
+3. **Workspace / windows / drag-drop**: click workspace buttons and a window row
+   in the overview; workspace/window focus changes through Misty. Drag a window
+   row onto a workspace tile in the overview: the window moves to that
+   workspace and the toast/counts update.
+4. **Native background / process count**: confirm the background is drawn by
+   the native GTK/Cairo renderer (no background WebKit process). With only the
+   panel and a hidden overlay visible, the host should have fewer WebKit
+   content processes than with `"engine": "webkit"` background.
+5. **Launcher / IME**: the WebDesk session wrapper auto-starts the configured
    `i18n.inputMethod` fcitx5 package when `programs.mistyWebdesk.autostartIme`
    is true (default). Confirm `fcitx5` / `.fcitx5-wrapped` is running after
    login; if it is not, start the system wrapper manually with the session
@@ -81,18 +96,18 @@ Run these in the active WebDesk session:
    to mozc (`fcitx5-remote -s mozc`), type Japanese (composition/preedit/commit),
    and verify the candidate popup and Enter commit. Verify Esc does not leave a
    stuck keyboard grab.
-5. **Host supervision**: from a terminal run `pkill -x webdesk-host`; the
+6. **Host supervision**: from a terminal run `pkill -x webdesk-host`; the
    session wrapper restarts the host within a couple of seconds and the
    background/panel return. Misty windows and keybinds stay alive throughout.
-6. **Multi-output / hotplug**: with a second output connected, verify panel and
+7. **Multi-output / hotplug**: with a second output connected, verify panel and
    background on both outputs and no duplicate surface on the same output.
    Plug/unplug an output and re-run the script with `EXPECT_OUTPUTS=...`.
-7. **Fractional scale**: set `MISTY_SCALE` (for example `1.25` or `1.5`), verify
+8. **Fractional scale**: set `MISTY_SCALE` (for example `1.25` or `1.5`), verify
    panel text/geometry alignment and no oversized background/overlay. Revert to
    your normal setting afterwards.
-8. **Coexistence**: if you use Waybar/other layer-shell clients, verify it
+9. **Coexistence**: if you use Waybar/other layer-shell clients, verify it
    coexists with the WebDesk panel without overlapping focus grabs.
-9. **Performance**: sample the real session (for example with
+10. **Performance**: sample the real session (for example with
    `scripts/perf-host.sh` adapted/live or `top`/`ps`) for idle CPU and memory,
    and optionally trigger a full-screen animation fixture; save the numbers in
    the Phase 3 report. Expect lower animation CPU than nested software

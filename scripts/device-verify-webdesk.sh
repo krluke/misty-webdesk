@@ -127,6 +127,104 @@ else
   fail "Template state missing layout.mode: $template_state"
 fi
 
+if TEMPLATE_STATE_JSON="$template_state" python3 <<'PY'
+import json, os, sys
+
+try:
+    j = json.loads(os.environ.get("TEMPLATE_STATE_JSON", ""))
+except Exception as exc:
+    print(f"FAIL: invalid template state JSON: {exc}", file=sys.stderr)
+    sys.exit(1)
+state = j.get("state") or {}
+failed = False
+if not isinstance(state.get("workspace"), int):
+    print("FAIL: Template state missing integer workspace index", file=sys.stderr)
+    failed = True
+layouts = state.get("workspaceLayouts")
+if not isinstance(layouts, dict):
+    print("FAIL: Template state missing workspaceLayouts object", file=sys.stderr)
+    failed = True
+else:
+    for key, value in layouts.items():
+        if not (isinstance(key, str) and key.isdigit()):
+            print(f"FAIL: invalid workspaceLayouts key: {key!r}", file=sys.stderr)
+            failed = True
+        if not isinstance(value, dict) or not isinstance(value.get("mode"), str):
+            print(f"FAIL: invalid workspaceLayouts entry for {key}: {value!r}", file=sys.stderr)
+            failed = True
+print(
+    "INFO: template workspace="
+    f"{state.get('workspace')} workspaceLayouts={len(layouts) if isinstance(layouts, dict) else 'missing'}"
+)
+sys.exit(1 if failed else 0)
+PY
+then
+  pass "Template publishes workspace layout policy state"
+else
+  fail "Template state missing workspace/workspaceLayouts (old template build?)"
+fi
+
+if [ "$EXPECTED_TEMPLATE" = "webdesk" ] && [ "${EXPECT_MANIFEST_FEATURES:-1}" = "1" ]; then
+  if TEMPLATES_JSON="$templates" python3 <<'PY'
+import json, os, sys
+
+try:
+    data = json.loads(os.environ.get("TEMPLATES_JSON", ""))
+    item = next(i for i in data.get("items", []) if i.get("name") == "webdesk")
+    manifest_path = os.path.join(item["dir"], "ui", "webdesk", "webdesk.json")
+    with open(manifest_path, encoding="utf-8") as fh:
+        manifest = json.load(fh)
+except Exception as exc:
+    print(f"FAIL: cannot inspect active webdesk manifest: {exc}", file=sys.stderr)
+    sys.exit(1)
+failed = False
+surfaces = {s.get("id"): s for s in manifest.get("surfaces", []) if isinstance(s, dict)}
+bg = surfaces.get("background") or {}
+if bg.get("engine") != "native":
+    print(f"FAIL: background engine is {bg.get('engine')!r}, expected 'native'", file=sys.stderr)
+    failed = True
+overlay = surfaces.get("overlay") or {}
+hidden = overlay.get("hiddenCacheMs", 0)
+if not isinstance(hidden, int) or hidden <= 0:
+    print(f"FAIL: overlay hiddenCacheMs is {hidden!r}, expected > 0", file=sys.stderr)
+    failed = True
+print(
+    f"INFO: manifest background.engine={bg.get('engine')} overlay.hiddenCacheMs={hidden}"
+)
+sys.exit(1 if failed else 0)
+PY
+  then
+    pass "active webdesk manifest uses native background and overlay hidden cache"
+  else
+    fail "active webdesk manifest is missing native background / hiddenCacheMs"
+  fi
+fi
+
+core_state="$(api /api/state || true)"
+if TEMPLATE_STATE_JSON="$template_state" CORE_STATE_JSON="$core_state" python3 <<'PY'
+import json, os, sys
+
+try:
+    template = json.loads(os.environ.get("TEMPLATE_STATE_JSON", ""))
+    core = json.loads(os.environ.get("CORE_STATE_JSON", ""))
+except Exception as exc:
+    print(f"FAIL: invalid state JSON: {exc}", file=sys.stderr)
+    sys.exit(1)
+tw = (template.get("state") or {}).get("workspace")
+cw = core.get("workspace")
+if isinstance(tw, int) and isinstance(cw, int) and tw == cw:
+    sys.exit(0)
+if isinstance(tw, int) and cw is None:
+    sys.exit(0)
+print(f"FAIL: template workspace={tw!r} does not match core /api/state.workspace={cw!r}", file=sys.stderr)
+sys.exit(1)
+PY
+then
+  pass "Template workspace matches Core active workspace"
+else
+  fail "Template workspace and Core active workspace differ"
+fi
+
 echo "== outputs and layer surfaces =="
 outputs="$(api /api/outputs || true)"
 WAIT_OUTPUTS="${WAIT_OUTPUTS:-0}"
@@ -350,8 +448,12 @@ fi
 echo "== manual interactive checklist (not automated) =="
 cat <<'EOF'
   [ ] Panel Overview button opens the overlay; Esc/Close hides it.
+  [ ] Re-open the overlay quickly: it should reuse the warm WebView (no flash/reload).
   [ ] Search field accepts Japanese IME composition and Enter launches the app.
   [ ] Focus moves back to a normal terminal window after closing the overlay.
+  [ ] Panel background is the native renderer (no extra WebKit background process).
+  [ ] Change layout mode/gap on workspace 0, switch to 1, switch back: layout restores.
+  [ ] Drag a window row in Overview onto a workspace tile: window moves workspace.
   [ ] Kill webdesk-host from a terminal; it restarts and panel/background return.
   [ ] Hotplug a second output; panel appears on both (no duplicate on same output).
   [ ] Set fractional scale; text/layer geometry stays aligned (no oversized surface).

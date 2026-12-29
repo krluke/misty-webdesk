@@ -4,6 +4,16 @@
 
 ### Added
 
+- Template guide (`docs/template-guide.md`) and daily operations guide
+  (`docs/operations.md`) covering custom templates, manifest/providers,
+  native/WebKit backgrounds, SDK events, external clients, backup, updates,
+  and troubleshooting.
+- Device verification now checks per-workspace template layout state and
+  active reference manifest features (native background + overlay hidden cache).
+- Overview window rows can be dragged onto workspace tiles to move windows
+  between workspaces (`windows.moveToWorkspace`).
+- Host forwards fine-grained window events (`windows.opened` / `windows.closed`
+  / `windows.updated` / `windows.focused`) to initialized visible WebViews.
 - Workspace-specific layout policy: `layout.set` / `layout.cycle` now persist
   `mode` / `gap` per workspace in `workspaceLayouts`; switching workspaces
   restores and publishes that workspace's layout (with the previous single

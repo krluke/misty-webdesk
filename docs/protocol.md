@@ -188,7 +188,10 @@ SDK event contract:
   `onState`.
 - `surface.visibility` drives `onVisibility` and updates
   `currentSurface().visible`.
-- `on(event, cb)` remains a raw passthrough for any host event.
+- `on(event, cb)` remains a raw passthrough for any host event, including the
+  fine-grained `windows.opened` / `windows.closed` / `windows.updated` /
+  `windows.focused` events forwarded by the host from Core to initialized,
+  visible surfaces.
 
 Ordering and reconnect rules:
 

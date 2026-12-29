@@ -23,8 +23,11 @@ The host is a normal Wayland client process owned by the user:
 - keeps a normalized Mirror of Misty windows/outputs/template state via bridge
   snapshots + SSE `/events` + 1 Hz stats refresh
 - exposes host diagnostics (`host.info` / `host.diagnostics`): uptime, live
-  surfaces, and WebKit content-process termination counters (crash/kill) so a
-  restarted surface is observable
+  surfaces (with `hidden` state), and WebKit content-process termination counters
+  (crash/kill) so a restarted surface is observable
+- forwards fine-grained `windows.opened` / `windows.closed` / `windows.updated`
+  / `windows.focused` events to initialized, visible surfaces (bounded queue,
+  no replay)
 - forwards capability-checked high-level commands (`windows.focus/close/
   moveToWorkspace/setFlags/move/resize`, `workspace.*`, `apps.*`,
   `template.command`, `template.state`, `theme.*`, `surface.show/hide`,

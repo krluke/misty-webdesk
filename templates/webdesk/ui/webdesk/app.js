@@ -780,6 +780,17 @@ function pendingWorkspaceOverlayBusy() {
   return overlayPendingWorkspace !== null;
 }
 
+async function moveWindowToWorkspace(winId, workspace) {
+  try {
+    await w.windows.moveToWorkspace(Number(winId), Number(workspace));
+    showToast(`Moved to workspace ${workspaceNumber(Number(workspace))}`, "success");
+    overlayRefreshSoon(160);
+  } catch (err) {
+    showToast(`Move failed: ${errorMessage(err)}`, "error");
+    overlayRefreshSoon(0);
+  }
+}
+
 function optimisticOverlayWorkspace(index) {
   if (!overlayRefs) return;
   overlayWorkspace = index;
@@ -1014,8 +1025,22 @@ function renderWindowsCard(snapshot) {
       });
       const row = el("div", {
         class: `win-row${win.active ? " active" : ""}${win.minimized ? " minimized" : ""}`,
+        draggable: "true",
+        title: "Drag to a workspace tile to move this window",
       }, [main, renderWindowActions(win)]);
       row.style.setProperty("--j", String(i));
+      row.addEventListener("dragstart", (ev) => {
+        if (ev.target && ev.target.closest && ev.target.closest("button, select")) {
+          ev.preventDefault();
+          return;
+        }
+        if (ev.dataTransfer) {
+          ev.dataTransfer.setData("text/plain", String(win.id));
+          ev.dataTransfer.effectAllowed = "move";
+        }
+        row.classList.add("dragging");
+      });
+      row.addEventListener("dragend", () => row.classList.remove("dragging"));
       return row;
     }),
   );
@@ -1293,6 +1318,20 @@ function renderOverlay() {
     tile.style.setProperty("--tile-b", ws.accent2);
     tile.style.setProperty("--j", String(ws.id));
     tile.addEventListener("click", () => overlaySwitchWorkspace(ws.id, true));
+    tile.addEventListener("dragover", (ev) => {
+      if (!ev.dataTransfer) return;
+      ev.preventDefault();
+      ev.dataTransfer.dropEffect = "move";
+      tile.classList.add("drop-target");
+    });
+    tile.addEventListener("dragleave", () => tile.classList.remove("drop-target"));
+    tile.addEventListener("drop", (ev) => {
+      ev.preventDefault();
+      tile.classList.remove("drop-target");
+      const winId = Number(ev.dataTransfer && ev.dataTransfer.getData("text/plain"));
+      if (!Number.isInteger(winId) || winId < 1) return;
+      moveWindowToWorkspace(winId, ws.id);
+    });
     wsTiles.push(tile);
     wsGrid.append(tile);
   }

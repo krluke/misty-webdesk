@@ -367,6 +367,7 @@ struct Shared {
     ui_base: String,
     cmd_tx: mpsc::Sender<CommandJob>,
     reply_rx: Mutex<mpsc::Receiver<CommandReply>>,
+    view_events: Arc<Mutex<Vec<(String, Value)>>>,
 }
 
 struct ViewEntry {
@@ -631,6 +632,79 @@ fn dispatch_to_view(webview: &WebView, event: &str, payload: &Value) {
         serde_json::to_string(payload).unwrap_or_else(|_| "null".into())
     );
     eval_js(webview, &script);
+}
+
+fn window_event_payload(kind: &str, event: &Value) -> Option<(&'static str, Value)> {
+    if !event.get("id").is_some_and(Value::is_number) {
+        return None;
+    }
+    match kind {
+        "window-opened" => Some((
+            "windows.opened",
+            json!({
+                "id": event.get("id").cloned().unwrap_or(Value::Null),
+                "title": event.get("title").cloned().unwrap_or(Value::Null),
+                "appId": event.get("appId").cloned().unwrap_or(Value::Null),
+                "pid": event.get("pid").cloned().unwrap_or(Value::Null),
+                "cmd": event.get("cmd").cloned().unwrap_or(Value::Null),
+            }),
+        )),
+        "window-closed" => Some((
+            "windows.closed",
+            json!({ "id": event.get("id").cloned().unwrap_or(Value::Null) }),
+        )),
+        "window-updated" => Some((
+            "windows.updated",
+            json!({
+                "id": event.get("id").cloned().unwrap_or(Value::Null),
+                "title": event.get("title").cloned().unwrap_or(Value::Null),
+                "appId": event.get("appId").cloned().unwrap_or(Value::Null),
+                "maximized": event.get("maximized").cloned().unwrap_or(Value::Bool(false)),
+                "fullscreen": event.get("fullscreen").cloned().unwrap_or(Value::Bool(false)),
+            }),
+        )),
+        "window-focused" => Some((
+            "windows.focused",
+            json!({ "id": event.get("id").cloned().unwrap_or(Value::Null) }),
+        )),
+        _ => None,
+    }
+}
+
+fn queue_view_event(events: &Mutex<Vec<(String, Value)>>, event: &str, payload: Value) {
+    if let Ok(mut queue) = events.lock() {
+        if queue.len() >= 64 {
+            queue.remove(0);
+        }
+        queue.push((event.to_string(), payload));
+    }
+}
+
+fn drain_view_events(rc: &Rc<RefCell<AppState>>) {
+    let (events, webviews) = {
+        let st = rc.borrow();
+        let events: Vec<(String, Value)> = st
+            .shared
+            .view_events
+            .lock()
+            .map(|mut queue| queue.drain(..).collect())
+            .unwrap_or_default();
+        if events.is_empty() {
+            return;
+        }
+        let webviews: Vec<WebView> = st
+            .views
+            .iter()
+            .filter(|v| v.initialized && !v.hidden)
+            .map(|v| v.webview.clone())
+            .collect();
+        (events, webviews)
+    };
+    for (event, payload) in events {
+        for webview in &webviews {
+            dispatch_to_view(webview, &event, &payload);
+        }
+    }
 }
 
 fn send_snapshot_to_view(rc: &Rc<RefCell<AppState>>, view_id: u64) {
@@ -2546,11 +2620,13 @@ fn main() {
     let providers = ProviderStore::new(&manifest.providers);
     spawn_provider_threads(manifest.providers.clone(), providers.clone());
 
+    let view_events: Arc<Mutex<Vec<(String, Value)>>> = Arc::new(Mutex::new(Vec::new()));
     // Background SSE listener: refresh only the snapshot sections affected by
     // each event, and only bump the mirror generation when content changes.
     {
         let bridge = client.clone();
         let mirror = mirror.clone();
+        let view_events = Arc::clone(&view_events);
         thread::spawn(move || loop {
             let result = bridge.stream_events(|event| {
                 let kind = event.get("type").and_then(Value::as_str).unwrap_or("");
@@ -2584,6 +2660,9 @@ fn main() {
                     }
                     "window-opened" | "window-closed" | "window-updated" | "window-focused"
                     | "window-drag-drop" | "window-tagged" | "window-described" => {
+                        if let Some((name, payload)) = window_event_payload(kind, &event) {
+                            queue_view_event(&view_events, name, payload);
+                        }
                         mirror.refresh_windows(&bridge);
                     }
                     "theme-changed" => mirror.refresh_theme(&bridge),
@@ -2637,6 +2716,7 @@ fn main() {
         ui_base,
         cmd_tx,
         reply_rx: Mutex::new(reply_rx),
+        view_events,
     });
 
     let app = gtk::Application::builder()
@@ -2695,6 +2775,7 @@ fn main() {
                 flush_local_replies(&poll_rc);
                 refresh_native_backgrounds(&poll_rc);
                 broadcast_state(&poll_rc);
+                drain_view_events(&poll_rc);
                 glib::ControlFlow::Continue
             });
         });
@@ -2709,10 +2790,11 @@ fn main() {
 mod tests {
     use super::{
         execute_provider, find_window_geometry, is_known_method, navigation_allowed,
-        parse_provider_output, window_flags_payload, window_move_payload,
+        parse_provider_output, window_event_payload, window_flags_payload, window_move_payload,
         window_resize_payload, ProviderStore, RateLimit,
     };
     use crate::manifest::{ProviderFormat, ProviderKind, ProviderSpec};
+    use serde_json::{json, Value};
     use std::time::{Duration, Instant};
 
     const UI_BASE: &str = "http://127.0.0.1:3939/ui/webdesk/";
@@ -2924,6 +3006,41 @@ mod tests {
         let text = format!("{cfg:?}");
         assert!(text.contains("<redacted>"));
         assert!(!text.contains("super-secret-token"));
+    }
+
+    #[test]
+    fn window_events_are_normalized_for_views() {
+        let opened = json!({
+            "type": "window-opened",
+            "id": 7,
+            "title": "foot",
+            "appId": "foot",
+            "pid": 42,
+            "cmd": "foot",
+            "extra": "ignored",
+        });
+        let (name, payload) = window_event_payload("window-opened", &opened).expect("opened");
+        assert_eq!(name, "windows.opened");
+        assert_eq!(payload.get("id").and_then(Value::as_u64), Some(7));
+        assert_eq!(payload.get("appId").and_then(Value::as_str), Some("foot"));
+        assert!(payload.get("extra").is_none());
+
+        let updated = window_event_payload(
+            "window-updated",
+            &json!({ "type": "window-updated", "id": 7, "title": "x", "appId": "a" }),
+        )
+        .expect("updated");
+        assert_eq!(updated.0, "windows.updated");
+        assert_eq!(updated.1.get("maximized"), Some(&Value::Bool(false)));
+
+        let focused = window_event_payload("window-focused", &json!({ "id": 7 })).expect("focused");
+        assert_eq!(focused.0, "windows.focused");
+        assert_eq!(focused.1.get("id").and_then(Value::as_u64), Some(7));
+
+        let closed = window_event_payload("window-closed", &json!({ "id": 7 })).expect("closed");
+        assert_eq!(closed.0, "windows.closed");
+        assert!(window_event_payload("window-closed", &json!({})).is_none());
+        assert!(window_event_payload("other", &json!({ "id": 1 })).is_none());
     }
 
     #[test]
