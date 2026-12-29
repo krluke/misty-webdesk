@@ -458,6 +458,7 @@ bash scripts/e2e-host.sh
 
 ## 9. 次に読むもの
 
+- `docs/design-guide.md` — デザイン原則、トークン、コンポーネント、モーション、レシピ
 - `docs/manifest.md` — manifest の全フィールド
 - `docs/protocol.md` — host メソッド、イベント、診断、セキュリティ境界
 - `docs/operations.md` — 日常運用、外部クライアント連携、バックアップ、更新

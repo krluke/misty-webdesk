@@ -11,6 +11,7 @@ cd "$ROOT"
 echo "== template/manifest checks =="
 if [ -x "$ROOT/node_modules/.bin/tsc" ]; then
   npm run --silent build:template
+  npm run --silent typecheck:sdk
 else
   echo "SKIP: node_modules/.bin/tsc missing (run npm install for TypeScript build)"
 fi

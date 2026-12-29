@@ -7,6 +7,7 @@
     "build": "npm run build:template && npm run build:sdk",
     "build:template": "tsc -p src/template/tsconfig.json",
     "build:sdk": "bash scripts/sync-sdk.sh",
+    "typecheck:sdk": "tsc --noEmit --strict --lib es2022,dom --skipLibCheck sdk/misty-webdesk-sdk.d.ts",
     "dev": "node scripts/dev-server.mjs",
     "test": "node --test sdk/test.mjs tests/layout.test.mjs",
     "check": "bash scripts/check.sh"

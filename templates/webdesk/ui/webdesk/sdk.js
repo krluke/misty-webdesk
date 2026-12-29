@@ -155,6 +155,9 @@ export function createWebdesk(bootstrap = globalThis.__webdesk) {
       unsubscribe() {
         return invoke("stats.unsubscribe", {});
       },
+      get() {
+        return invoke("stats.get");
+      },
       snapshot() {
         return stats || (snapshot && snapshot.stats) || {};
       },
@@ -647,6 +650,12 @@ export function createMockWebdesk(options = {}) {
       },
       async unsubscribe() {
         return { ok: true };
+      },
+      async get() {
+        return snapshot.stats;
+      },
+      snapshot() {
+        return snapshot.stats;
       },
     },
     surface: {

@@ -4,6 +4,16 @@
 
 ### Added
 
+- WebDesk design guide (`docs/design-guide.md`): design principles, surface
+  composition, color/typography/spacing/motion tokens, component catalog, SDK
+  functions/events/types, accessibility, recipes, and review checklists.
+- Strongly typed SDK declarations: `MistyWindow`, `MistyOutput`, `ThemeState`,
+  `WebdeskTemplateState`, `StatsSnapshot`, `HostInfo`/`HostDiagnostics`,
+  `WebdeskEventMap`, typed `on()` overloads, and precise method return types;
+  added `stats.get()` to the SDK/mock and `typecheck:sdk` to local checks.
+- Expanded template TypeScript declarations (`src/template/misty.d.ts`) for
+  layout options/helpers, input policy, window rules, theme, layer/tile specs,
+  timelines, and typed template events.
 - Template guide (`docs/template-guide.md`) and daily operations guide
   (`docs/operations.md`) covering custom templates, manifest/providers,
   native/WebKit backgrounds, SDK events, external clients, backup, updates,

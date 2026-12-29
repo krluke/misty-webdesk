@@ -33,6 +33,7 @@ test("unknown mock invocations return an ok response", async () => {
   const w = createMockWebdesk({ surface: "overlay" });
   await w.ready;
   assert.deepEqual(await w.invoke("stats.subscribe", { keys: ["cpu"] }), { ok: true });
+  assert.deepEqual(await w.stats.get(), w.stats.snapshot());
   assert.equal(w.currentSurface().id, "overlay");
 });
 

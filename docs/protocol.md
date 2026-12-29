@@ -309,6 +309,7 @@ ignored (state is republished unchanged).
 |---|---|---|---|
 | `stats.subscribe` | `stats` | `{ keys: ("cpu"\|"memory"\|"battery"\|"network")[]; intervalMs?: number }` | `{ ok: true }` |
 | `stats.unsubscribe` | `stats` | `{}` | `{ ok: true }` |
+| `stats.get` | `stats` | none | `StatsSnapshot` |
 | `theme.set` | `theme` | `{ patch: object }` | `{ ok: true }` |
 | `theme.setFor` | `theme` | `{ output: string; patch: object }` | `{ ok: true }` |
 | `providers.list` | `providers` | none | `ProviderEntry[]` |
