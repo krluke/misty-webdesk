@@ -109,6 +109,22 @@ Reference UI rendered correctly on DRM (captured via `grim`):
 - WebGL/Canvas rich content was verified in nested E2E under CSP; not visually
   exercised on this DRM session.
 
+## Latest candidate — 2026-12-29
+
+- Read-only verification of the still-running v0.1.2 session (pre-latest-build)
+  with the previous script: `DEVICE VERIFY OK (0 warning(s))` (eDP-1 1920x1080
+  scale 1.0, panel/background surfaces present, host children isolated, fcitx5
+  running).
+- Candidate closure containing WebDesk `4824656` and Core `9607f16`
+  (`feat/workspace-visibility-api`) built successfully at
+  `/home/luke/misty-webdesk-nixos-lab-latest`
+  (`/nix/store/ifwfdclr753n94dr1szicfjwfpfjx9w1-nixos-system-nixos-btw-26.11.20261010.6510408`).
+- The updated `scripts/device-verify-webdesk.sh` correctly rejects the old
+  deployed build (missing `workspaceLayouts`, native background, hidden cache).
+  Final real-DRM verification of the new closure requires the user-run
+  `nixos-rebuild switch` + display-manager restart described in
+  `docs/device-verification.md` §8.
+
 ## 8. Verdict
 
 Real-device validation for the primary v0.1.0 scope (DRM start, default
