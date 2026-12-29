@@ -4,6 +4,10 @@
 
 ### Added
 
+- Overlay/surface lifecycle cache: `hiddenCacheMs` on a manifest surface keeps
+  a hidden WebView warm (window unmapped, snapshots paused) for a bounded time,
+  so repeated show/hide cycles avoid respawning the WebKit process. The
+  reference overlay uses a 5 s cache.
 - Native/WebKit selectable background engine:
   - manifest surface field `"engine": "native" | "webkit"` (default `webkit`)
   - `"engine": "native"` draws workspace palettes, HUD, and transitions in the

@@ -116,6 +116,7 @@
       "height": 0,
       "keyboard": "exclusive",
       "visible": false,
+      "hiddenCacheMs": 5000,
       "capabilities": ["windows", "workspace", "template", "apps", "stats", "providers", "host.surface"]
     }
   ]

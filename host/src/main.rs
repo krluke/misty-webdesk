@@ -377,6 +377,7 @@ struct ViewEntry {
     window: gtk::ApplicationWindow,
     webview: WebView,
     initialized: bool,
+    hidden: bool,
 }
 
 #[derive(Clone)]
@@ -620,6 +621,31 @@ fn send_init(rc: &Rc<RefCell<AppState>>, view_id: u64) {
     eval_js(&webview, &script);
 }
 
+fn dispatch_to_view(webview: &WebView, event: &str, payload: &Value) {
+    let script = format!(
+        "window.__webdeskDispatch({}, {});",
+        serde_json::to_string(event).unwrap_or_else(|_| "\"\"".into()),
+        serde_json::to_string(payload).unwrap_or_else(|_| "null".into())
+    );
+    eval_js(webview, &script);
+}
+
+fn send_snapshot_to_view(rc: &Rc<RefCell<AppState>>, view_id: u64) {
+    let target = {
+        let st = rc.borrow();
+        let Some(view) = st.views.iter().find(|v| v.id == view_id) else {
+            return;
+        };
+        let spec = &st.shared.manifest.surfaces[view.surface_idx];
+        (
+            view.webview.clone(),
+            snapshot_for(&st.shared, &view.surface_id, spec.has_capability("providers")),
+        )
+    };
+    let (webview, snapshot) = target;
+    dispatch_to_view(&webview, "state.reset", &snapshot);
+}
+
 fn broadcast_state(rc: &Rc<RefCell<AppState>>) {
     let (generation, provider_generation, stats_serial) = {
         let st = rc.borrow();
@@ -644,7 +670,7 @@ fn broadcast_state(rc: &Rc<RefCell<AppState>>) {
         let targets: Vec<(String, bool, WebView)> = st
             .views
             .iter()
-            .filter(|v| v.initialized)
+            .filter(|v| v.initialized && !v.hidden)
             .map(|v| {
                 let include_providers = shared.manifest.surfaces[v.surface_idx]
                     .has_capability("providers");
@@ -1643,6 +1669,7 @@ fn create_view(
             window: window.clone(),
             webview: view.clone(),
             initialized: false,
+            hidden: false,
         });
     }
     window.present();
@@ -1677,25 +1704,98 @@ fn show_surface(rc: &Rc<RefCell<AppState>>, surface_id: &str) -> Result<Value, H
     rc.borrow_mut()
         .surface_visible
         .insert(surface_id.to_string(), true);
+    let desired: Vec<String> = matching_monitors(&spec)
+        .into_iter()
+        .map(|(_, output)| output)
+        .collect();
+    let mut cached = Vec::new();
+    {
+        let mut st = rc.borrow_mut();
+        for view in &mut st.views {
+            if view.surface_id == surface_id && view.hidden && desired.contains(&view.output) {
+                view.hidden = false;
+                cached.push((view.id, view.window.clone(), view.webview.clone()));
+            }
+        }
+    }
+    for (view_id, window, webview) in cached {
+        window.set_visible(true);
+        window.present();
+        dispatch_to_view(&webview, "surface.visibility", &json!({ "visible": true }));
+        send_snapshot_to_view(rc, view_id);
+    }
+    let existing: Vec<String> = {
+        let st = rc.borrow();
+        st.views
+            .iter()
+            .filter(|v| v.surface_id == surface_id && !v.hidden)
+            .map(|v| v.output.clone())
+            .collect()
+    };
     for (monitor, output) in matching_monitors(&spec) {
-        create_view(rc, surface_idx, monitor, output);
+        if !existing.contains(&output) {
+            create_view(rc, surface_idx, monitor, output);
+        }
     }
     Ok(json!({ "ok": true }))
 }
 
 fn hide_surface(rc: &Rc<RefCell<AppState>>, surface_id: &str) -> Result<Value, HostError> {
-    {
+    let hidden_cache_ms = {
         let st = rc.borrow();
-        if st.shared.manifest.surface(surface_id).is_none() {
+        let Some(spec) = st.shared.manifest.surface(surface_id) else {
             return Err(HostError::new(
                 "not-found",
                 format!("unknown surface {surface_id:?}"),
             ));
-        }
-    }
+        };
+        spec.hidden_cache_ms
+    };
     rc.borrow_mut()
         .surface_visible
         .insert(surface_id.to_string(), false);
+
+    if hidden_cache_ms > 0 {
+        let mut cached = Vec::new();
+        {
+            let mut st = rc.borrow_mut();
+            for view in &mut st.views {
+                if view.surface_id == surface_id && !view.hidden {
+                    view.hidden = true;
+                    cached.push((view.id, view.window.clone(), view.webview.clone()));
+                }
+            }
+        }
+        for (view_id, window, webview) in cached {
+            window.set_visible(false);
+            dispatch_to_view(&webview, "surface.visibility", &json!({ "visible": false }));
+            let weak = Rc::downgrade(rc);
+            glib::timeout_add_local_once(
+                Duration::from_millis(hidden_cache_ms as u64),
+                move || {
+                    let Some(rc) = weak.upgrade() else {
+                        return;
+                    };
+                    let removed = {
+                        let mut st = rc.borrow_mut();
+                        st.views
+                            .iter()
+                            .position(|v| v.id == view_id && v.hidden)
+                            .map(|idx| st.views.remove(idx))
+                    };
+                    if let Some(view) = removed {
+                        eprintln!(
+                            "webdesk-host: expired hidden surface cache id={} output={:?}",
+                            view.surface_id, view.output
+                        );
+                        view.window.destroy();
+                    }
+                },
+            );
+        }
+        return Ok(json!({ "ok": true }));
+    }
+
     let removed: Vec<ViewEntry> = {
         let mut st = rc.borrow_mut();
         let mut keep = Vec::new();

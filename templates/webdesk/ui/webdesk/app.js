@@ -662,6 +662,9 @@ function renderPanel() {
     if (lastPanelSnapshot) lastPanelSnapshot = { ...lastPanelSnapshot, providers };
     updatePanelLoad(providers);
   });
+  w.on("surface.visibility", (event) => {
+    document.documentElement.classList.toggle("surface-hidden", !(event && event.visible !== false));
+  });
   w.ready
     .then((snapshot) => {
       if (snapshot) applyPanel(snapshot);
@@ -1584,6 +1587,9 @@ function renderOverlay() {
     if (lastOverlaySnapshot) lastOverlaySnapshot = { ...lastOverlaySnapshot, providers };
     renderProviders(overlayProviders);
     updateOverlayLoad(overlayProviders);
+  });
+  w.on("surface.visibility", (event) => {
+    document.documentElement.classList.toggle("surface-hidden", !(event && event.visible !== false));
   });
   w.ready
     .then((snapshot) => {

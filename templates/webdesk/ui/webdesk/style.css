@@ -93,6 +93,13 @@ html[data-quality="minimal"] *::after {
   scroll-behavior: auto !important;
 }
 
+/* Cached hidden surface: pause CSS animation work while the layer is unmapped. */
+html.surface-hidden *,
+html.surface-hidden *::before,
+html.surface-hidden *::after {
+  animation-play-state: paused !important;
+}
+
 /* ==========================================================================
    Panel (40px layer-shell surface)
    ========================================================================== */

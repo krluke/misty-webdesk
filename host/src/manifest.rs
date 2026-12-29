@@ -197,6 +197,10 @@ pub struct SurfaceSpec {
     pub on_show: String,
     #[serde(default)]
     pub native_background: Option<NativeBackgroundSpec>,
+    /// Keep a hidden surface's WebView warm for this many milliseconds after
+    /// `surface.hide`, so rapid show/hide cycles do not respawn the process.
+    #[serde(default)]
+    pub hidden_cache_ms: u32,
 }
 
 impl SurfaceSpec {
@@ -345,6 +349,12 @@ impl Manifest {
                 }
             } else if let Err(e) = validate_page(&surface.page) {
                 errors.push(format!("surface {:?} page: {e}", surface.id));
+            }
+            if surface.hidden_cache_ms > 300_000 {
+                errors.push(format!(
+                    "surface {:?}: hiddenCacheMs must be <= 300000",
+                    surface.id
+                ));
             }
             if surface.engine == SurfaceEngine::Native
                 && !matches!(surface.layer, LayerKind::Background)
@@ -756,6 +766,29 @@ mod tests {
         assert!(errors.contains("only valid with engine native"));
         assert!(errors.contains("must be #rrggbb"));
         assert!(errors.contains("required for webkit surfaces"));
+    }
+
+    #[test]
+    fn hidden_cache_ms_defaults_and_bounds() {
+        let raw = r#"{
+          "version": 1,
+          "surfaces": [
+            {"id":"panel","page":"index.html","layer":"top"},
+            {"id":"overlay","page":"index.html?surface=overlay","layer":"overlay","visible":false,"hiddenCacheMs":5000}
+          ]
+        }"#;
+        let m = Manifest::parse(raw).expect("cache manifest");
+        assert_eq!(m.surface("panel").unwrap().hidden_cache_ms, 0);
+        assert_eq!(m.surface("overlay").unwrap().hidden_cache_ms, 5000);
+
+        let bad = r#"{
+          "version": 1,
+          "surfaces": [
+            {"id":"overlay","page":"index.html","layer":"overlay","hiddenCacheMs":300001}
+          ]
+        }"#;
+        let errors = Manifest::parse(bad).expect_err("cache limit").join("\n");
+        assert!(errors.contains("hiddenCacheMs must be <= 300000"));
     }
 
     #[test]
