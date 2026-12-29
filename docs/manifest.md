@@ -168,6 +168,8 @@ built in yet; a command provider may invoke a user-chosen helper such as
 | `namespace` | string | `webdesk-<id>` | Optional layer-shell namespace for `/api/layers` diagnostics. Matches `[a-zA-Z0-9_-]+`, max 64 bytes. |
 | `output` | string | `"*"` | `"*"` (all outputs) or an explicit Misty output name. A literal output name creates the surface only on that output. |
 | `onShow` | string | `"focus"` | Optional behavior for `surface.show`: `"focus"` (default; map with its declared keyboard mode) or `"passive"` (map without requesting focus, for non-interactive surfaces). Mostly useful for overlays. |
+| `transparent` | boolean | `false` | WebKit surfaces only. Render with a transparent WebKit/GTK background (the page must keep `html`/`body` transparent). Useful for foreground chrome over compositor windows. |
+| `input` | enum | `"auto"` | Pointer input policy: `"auto"` (normal surface input region) or `"none"` (empty Wayland input region; pointer events pass through to surfaces below). |
 
 Validation rules:
 
@@ -197,7 +199,7 @@ Capabilities map to prefixes of host methods in `protocol.md`:
 | `stats` | `stats.*` |
 | `theme` | `theme.*` |
 | `providers` | `providers.list`, `providers.get`, plus `snapshot.providers` |
-| `host.surface` | `surface.show` |
+| `host.surface` | `surface.show`, `surface.hide`, `surface.setKeyboard`, `surface.setInput` |
 | `host.diagnostics` | `host.*` read-only diagnostics (if added) |
 
 Read-only baseline methods (`state.snapshot`, `host.info`, `surface.list`) are

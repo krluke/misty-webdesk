@@ -160,8 +160,8 @@ Content Security Policy:
 - `template.command` forwards a bounded `{ name, payload }` to the active Template
   via the stable Template event API. The Template must validate its own command
   payloads; host validation is not a substitute for Template policy checks.
-- `surface.show/hide` may only target manifest-defined surface IDs. A surface
-  without `host.surface` cannot control surfaces.
+- `surface.show/hide/setKeyboard/setInput` may only target manifest-defined
+  surface IDs. A surface without `host.surface` cannot control surfaces.
 - Theme patches are passed to Misty's existing validated theme endpoint. Templates
   should reject invalid/oversized patches rather than interpolating unvalidated
   strings into CSS.

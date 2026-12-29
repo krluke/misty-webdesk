@@ -47,7 +47,7 @@ is listed in `docs/device-verification.md`.
   related tests).
 - [x] **PASS (automated)** — a probe surface with no capabilities can call only
   baseline `state.snapshot`/`host.info`/`surface.list`; it receives `forbidden`
-  for `template.command`, `windows.focus`, `stats.subscribe`, `surface.show`,
+  for `template.command`, `windows.focus`, `stats.subscribe`, `surface.show`/`surface.setKeyboard`/`surface.setInput`,
   `spawn`, `eval`, `/api/windows`, and `host.diagnostics`.
 - [x] **PASS (automated)** — a surface with only `template` can update template
   state via `template.command`, while `windows.focus`/`stats.subscribe` are

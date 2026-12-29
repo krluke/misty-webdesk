@@ -26,8 +26,12 @@ The host is a normal Wayland client process owned by the user:
   surfaces (with `hidden` state), and WebKit content-process termination counters
   (crash/kill) so a restarted surface is observable
 - forwards fine-grained `windows.opened` / `windows.closed` / `windows.updated`
-  / `windows.focused` events to initialized, visible surfaces (bounded queue,
-  no replay)
+  / `windows.focused` / `windows.transitionDone` events to initialized, visible surfaces
+  (bounded queue, no replay)
+- forwards lightweight `template.state` events (with `hostTimeMs`) without refetching,
+  including to hidden-cached views so they can observe state and self-show
+- supports `surface.setKeyboard` / `surface.setInput` runtime controls, and manifest
+  `"transparent": true` / `"input": "none"` for foreground WebKit chrome over windows
 - forwards capability-checked high-level commands (`windows.focus/close/
   moveToWorkspace/setFlags/move/resize`, `workspace.*`, `apps.*`,
   `template.command`, `template.state`, `theme.*`, `surface.show/hide`,

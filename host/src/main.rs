@@ -8,8 +8,8 @@ use gtk::cairo::{
     Context as CairoContext, FontSlant, FontWeight, LinearGradient, RadialGradient,
 };
 use manifest::{
-    derive_ui_base, parse_hex_color, resolve_page_url, Manifest, ProviderFormat, ProviderKind,
-    ProviderSpec, SurfaceEngine, SurfaceSpec,
+    derive_ui_base, parse_hex_color, resolve_page_url, KeyboardKind, Manifest, PointerInput,
+    ProviderFormat, ProviderKind, ProviderSpec, SurfaceEngine, SurfaceSpec,
 };
 use serde_json::{json, Value};
 use std::{
@@ -352,9 +352,12 @@ fn spawn_provider_threads(specs: Vec<ProviderSpec>, store: ProviderStore) {
 
 fn snapshot_for(shared: &Shared, surface_id: &str, include_providers: bool) -> Value {
     let mut snapshot = shared.mirror.snapshot(surface_id);
-    if include_providers {
-        if let Value::Object(map) = &mut snapshot {
+    if let Value::Object(map) = &mut snapshot {
+        if include_providers {
             map.insert("providers".into(), shared.providers.snapshot());
+        }
+        if let Some(template) = map.get_mut("template").and_then(Value::as_object_mut) {
+            template.insert("hostTimeMs".into(), json!(now_unix_ms()));
         }
     }
     snapshot
@@ -453,6 +456,10 @@ struct AppState {
     rate_limits: HashMap<String, RateLimit>,
     next_view_id: u64,
     next_hidden_seq: u64,
+    /// Runtime overrides from `surface.setKeyboard` (`host.surface` capability).
+    keyboard_overrides: HashMap<String, KeyboardKind>,
+    /// Runtime overrides from `surface.setInput` (`host.surface` capability).
+    input_overrides: HashMap<String, PointerInput>,
     last_generation: u64,
     last_provider_generation: u64,
     last_stats_serial: u64,
@@ -615,6 +622,11 @@ fn send_init(rc: &Rc<RefCell<AppState>>, view_id: u64) {
         "height": height,
         "scale": scale,
         "visible": true,
+        "transparent": spec.transparent,
+        "input": match spec.input {
+            PointerInput::Auto => "auto",
+            PointerInput::None => "none",
+        },
     });
     rc.borrow_mut().views[pos].initialized = true;
     let script = format!(
@@ -671,6 +683,30 @@ fn window_event_payload(kind: &str, event: &Value) -> Option<(&'static str, Valu
     }
 }
 
+fn window_transition_event_payload(event: &Value) -> Option<(&'static str, Value)> {
+    if !event.get("id").is_some_and(Value::is_number) {
+        return None;
+    }
+    Some((
+        "windows.transitionDone",
+        json!({
+            "id": event.get("id").cloned().unwrap_or(Value::Null),
+            "kind": event.get("kind").cloned().unwrap_or(Value::Null),
+        }),
+    ))
+}
+
+/// Forward a template-state SSE event as a lightweight WebView event.
+/// `hostTimeMs` lets the page align CSS motion with compositor transitions.
+fn template_state_view_payload(event: &Value) -> Value {
+    json!({
+        "template": event.get("template").cloned().unwrap_or(Value::Null),
+        "revision": event.get("revision").cloned().unwrap_or(json!(0)),
+        "state": event.get("state").cloned().unwrap_or(Value::Null),
+        "hostTimeMs": now_unix_ms(),
+    })
+}
+
 fn queue_view_event(events: &Mutex<Vec<(String, Value)>>, event: &str, payload: Value) {
     if let Ok(mut queue) = events.lock() {
         if queue.len() >= 64 {
@@ -681,7 +717,7 @@ fn queue_view_event(events: &Mutex<Vec<(String, Value)>>, event: &str, payload: 
 }
 
 fn drain_view_events(rc: &Rc<RefCell<AppState>>) {
-    let (events, webviews) = {
+    let (events, visible_webviews, all_webviews) = {
         let st = rc.borrow();
         let events: Vec<(String, Value)> = st
             .shared
@@ -692,16 +728,29 @@ fn drain_view_events(rc: &Rc<RefCell<AppState>>) {
         if events.is_empty() {
             return;
         }
-        let webviews: Vec<WebView> = st
+        let visible_webviews: Vec<WebView> = st
             .views
             .iter()
             .filter(|v| v.initialized && !v.hidden)
             .map(|v| v.webview.clone())
             .collect();
-        (events, webviews)
+        // Hidden cached views still receive lightweight template state so a
+        // cached surface can observe a state change and call surface.show().
+        let all_webviews: Vec<WebView> = st
+            .views
+            .iter()
+            .filter(|v| v.initialized)
+            .map(|v| v.webview.clone())
+            .collect();
+        (events, visible_webviews, all_webviews)
     };
     for (event, payload) in events {
-        for webview in &webviews {
+        let targets = if event == "template.state" {
+            &all_webviews
+        } else {
+            &visible_webviews
+        };
+        for webview in targets {
             dispatch_to_view(webview, &event, &payload);
         }
     }
@@ -882,6 +931,8 @@ fn is_known_method(method: &str) -> bool {
             | "stats.get"
             | "surface.show"
             | "surface.hide"
+            | "surface.setKeyboard"
+            | "surface.setInput"
             | "windows.focus"
             | "windows.close"
             | "windows.moveToWorkspace"
@@ -1508,6 +1559,34 @@ fn refresh_native_backgrounds(rc: &Rc<RefCell<AppState>>) {
     }
 }
 
+fn apply_pointer_input(window: &gtk::ApplicationWindow, mode: PointerInput) {
+    let Some(surface) = window.surface() else {
+        return;
+    };
+    match mode {
+        PointerInput::Auto => surface.set_input_region(None),
+        PointerInput::None => {
+            let empty = gtk::cairo::Region::create();
+            surface.set_input_region(Some(&empty));
+        }
+    }
+}
+
+fn apply_transparent_view(view: &WebView) {
+    view.set_background_color(&gtk::gdk::RGBA::new(0.0, 0.0, 0.0, 0.0));
+    let provider = gtk::CssProvider::new();
+    provider.load_from_bytes(&gtk::glib::Bytes::from_static(
+        b"window { background-color: transparent; }",
+    ));
+    if let Some(display) = gtk::gdk::Display::default() {
+        gtk::style_context_add_provider_for_display(
+            &display,
+            &provider,
+            gtk::STYLE_PROVIDER_PRIORITY_APPLICATION,
+        );
+    }
+}
+
 fn create_view(
     rc: &Rc<RefCell<AppState>>,
     surface_idx: usize,
@@ -1533,10 +1612,24 @@ fn create_view(
     };
     let spec = shared.manifest.surfaces[surface_idx].clone();
     let weak: Weak<RefCell<AppState>> = Rc::downgrade(rc);
+    let (keyboard_mode, input_mode) = {
+        let st = rc.borrow();
+        (
+            st.keyboard_overrides
+                .get(&spec.id)
+                .copied()
+                .unwrap_or(spec.keyboard),
+            st.input_overrides
+                .get(&spec.id)
+                .copied()
+                .unwrap_or(spec.input),
+        )
+    };
 
     let window = gtk::ApplicationWindow::new(&app);
     window.set_title(Some(&format!("webdesk-{}", spec.id)));
     apply_layer_shell(&window, &spec, monitor.as_ref());
+    window.set_keyboard_mode(keyboard_mode.gtk_mode());
 
     let ucm = UserContentManager::new();
     {
@@ -1602,6 +1695,9 @@ fn create_view(
         .build();
     view.set_hexpand(true);
     view.set_vexpand(true);
+    if spec.transparent {
+        apply_transparent_view(&view);
+    }
 
     {
         let weak_load = weak.clone();
@@ -1751,6 +1847,7 @@ fn create_view(
         });
     }
     window.present();
+    apply_pointer_input(&window, input_mode);
     let url = resolve_page_url(&shared.ui_base, &spec.page);
     eprintln!(
         "webdesk-host: surface id={} output={:?} layer={} url={}",
@@ -1944,6 +2041,81 @@ fn surface_list_json(st: &AppState) -> Value {
     Value::Array(items)
 }
 
+fn set_surface_keyboard(
+    rc: &Rc<RefCell<AppState>>,
+    params: &Value,
+) -> Result<Value, HostError> {
+    reject_unknown_params(params, &["id", "keyboard"], "surface.setKeyboard")?;
+    let id = param_str(params, "id")?.to_string();
+    if rc.borrow().shared.manifest.surface(&id).is_none() {
+        return Err(HostError::new(
+            "not-found",
+            format!("unknown surface {id:?}"),
+        ));
+    }
+    let keyboard = match param_str(params, "keyboard")? {
+        "none" => KeyboardKind::None,
+        "on_demand" => KeyboardKind::OnDemand,
+        "exclusive" => KeyboardKind::Exclusive,
+        other => {
+            return Err(HostError::new(
+                "invalid-params",
+                format!("unknown keyboard mode {other:?}"),
+            ))
+        }
+    };
+    rc.borrow_mut()
+        .keyboard_overrides
+        .insert(id.clone(), keyboard);
+    let windows: Vec<gtk::ApplicationWindow> = rc
+        .borrow()
+        .views
+        .iter()
+        .filter(|v| v.surface_id == id)
+        .map(|v| v.window.clone())
+        .collect();
+    for window in windows {
+        window.set_keyboard_mode(keyboard.gtk_mode());
+    }
+    Ok(json!({ "ok": true }))
+}
+
+fn set_surface_input(
+    rc: &Rc<RefCell<AppState>>,
+    params: &Value,
+) -> Result<Value, HostError> {
+    reject_unknown_params(params, &["id", "input"], "surface.setInput")?;
+    let id = param_str(params, "id")?.to_string();
+    if rc.borrow().shared.manifest.surface(&id).is_none() {
+        return Err(HostError::new(
+            "not-found",
+            format!("unknown surface {id:?}"),
+        ));
+    }
+    let input = match param_str(params, "input")? {
+        "auto" => PointerInput::Auto,
+        "none" => PointerInput::None,
+        other => {
+            return Err(HostError::new(
+                "invalid-params",
+                format!("unknown input mode {other:?}"),
+            ))
+        }
+    };
+    rc.borrow_mut().input_overrides.insert(id.clone(), input);
+    let windows: Vec<gtk::ApplicationWindow> = rc
+        .borrow()
+        .views
+        .iter()
+        .filter(|v| v.surface_id == id)
+        .map(|v| v.window.clone())
+        .collect();
+    for window in windows {
+        apply_pointer_input(&window, input);
+    }
+    Ok(json!({ "ok": true }))
+}
+
 fn handle_page_message(
     rc: &Rc<RefCell<AppState>>,
     view_id: u64,
@@ -2105,6 +2277,14 @@ fn handle_page_message(
             let snapshot = rc.borrow().shared.mirror.snapshot(&spec.id);
             let stats = snapshot.get("stats").cloned().unwrap_or_else(|| json!({}));
             queue_reply(rc, view_id, request_id, Ok(stats));
+        }
+        "surface.setKeyboard" => {
+            let result = set_surface_keyboard(rc, &params);
+            queue_reply(rc, view_id, request_id, result);
+        }
+        "surface.setInput" => {
+            let result = set_surface_input(rc, &params);
+            queue_reply(rc, view_id, request_id, result);
         }
         "surface.show" => {
             let Some(id) = params.get("id").and_then(Value::as_str) else {
@@ -2666,8 +2846,20 @@ fn main() {
                         mirror.refresh_windows(&bridge);
                     }
                     "theme-changed" => mirror.refresh_theme(&bridge),
-                    "template-state" => mirror.set_template_state_from_event(&event),
+                    "template-state" => {
+                        mirror.set_template_state_from_event(&event);
+                        queue_view_event(
+                            &view_events,
+                            "template.state",
+                            template_state_view_payload(&event),
+                        );
+                    }
                     "template-reloaded" => mirror.refresh_template_state(&bridge),
+                    "window-transition-done" => {
+                        if let Some((name, payload)) = window_transition_event_payload(&event) {
+                            queue_view_event(&view_events, name, payload);
+                        }
+                    }
                     // These events do not change snapshot data consumed by the UI.
                     "bridge-ready" | "key" | "mark" | "timeline-done" => {}
                     _ => {}
@@ -2752,6 +2944,8 @@ fn main() {
                 rate_limits: HashMap::new(),
                 next_view_id: 1,
                 next_hidden_seq: 0,
+                keyboard_overrides: HashMap::new(),
+                input_overrides: HashMap::new(),
                 last_generation: shared.mirror.generation(),
                 last_provider_generation: shared.providers.generation(),
                 last_stats_serial: shared.mirror.stats_serial(),
@@ -2770,7 +2964,7 @@ fn main() {
             }
             attach_monitor_watcher(&rc);
             let poll_rc = rc.clone();
-            glib::timeout_add_local(Duration::from_millis(30), move || {
+            glib::timeout_add_local(Duration::from_millis(16), move || {
                 poll_worker_replies(&poll_rc);
                 flush_local_replies(&poll_rc);
                 refresh_native_backgrounds(&poll_rc);
@@ -2790,8 +2984,9 @@ fn main() {
 mod tests {
     use super::{
         execute_provider, find_window_geometry, is_known_method, navigation_allowed,
-        parse_provider_output, window_event_payload, window_flags_payload, window_move_payload,
-        window_resize_payload, ProviderStore, RateLimit,
+        parse_provider_output, template_state_view_payload, window_event_payload,
+        window_flags_payload, window_move_payload, window_resize_payload,
+        window_transition_event_payload, ProviderStore, RateLimit,
     };
     use crate::manifest::{ProviderFormat, ProviderKind, ProviderSpec};
     use serde_json::{json, Value};
@@ -3061,6 +3256,8 @@ mod tests {
             "template.state",
             "surface.show",
             "surface.hide",
+            "surface.setKeyboard",
+            "surface.setInput",
             "theme.set",
             "theme.setFor",
             "stats.subscribe",
@@ -3072,5 +3269,28 @@ mod tests {
         for method in ["", "spawn", "eval", "raw.get", "windows.explode", "/api/windows"] {
             assert!(!is_known_method(method), "{method:?} must be rejected");
         }
+    }
+
+    #[test]
+    fn lightweight_view_event_payloads_carry_sync_metadata() {
+        let payload = template_state_view_payload(&json!({
+            "template": "webdesk",
+            "revision": 4,
+            "state": { "motion": { "kind": "workspace" } }
+        }));
+        assert_eq!(payload["template"], "webdesk");
+        assert_eq!(payload["revision"], 4);
+        assert_eq!(payload["state"]["motion"]["kind"], "workspace");
+        assert!(payload["hostTimeMs"].as_u64().unwrap() > 0);
+
+        let done = window_transition_event_payload(&json!({
+            "id": 9,
+            "kind": "zoom"
+        }))
+        .expect("transition payload");
+        assert_eq!(done.0, "windows.transitionDone");
+        assert_eq!(done.1["id"], 9);
+        assert_eq!(done.1["kind"], "zoom");
+        assert!(window_transition_event_payload(&json!({})).is_none());
     }
 }

@@ -169,11 +169,12 @@ Host events use the same names as the SDK subscriptions:
 | `state.changed` | `{ appliedSeq: number; domains: string[] }` | core `state-changed` SSE (planned) or host fallback polling |
 | `providers.reset` | `Record<string, ProviderEntry>` | host provider polling changed (only surfaces with `providers`) |
 | `surface.visibility` | `{ visible: boolean }` | surface shown or hidden (including cached hidden views) |
+| `windows.transitionDone` | `{ id, kind }` | `window-transition-done` SSE (kind: `open`/`move`/`zoom`) |
 | `windows.opened` | `{ id, title, appId, pid, cmd }` | `window-opened` |
 | `windows.closed` | `{ id }` | `window-closed` |
 | `windows.updated` | `{ id, title, appId, maximized, fullscreen }` | `window-updated` |
 | `windows.focused` | `{ id }` | `window-focused` |
-| `template.state` | `{ template, revision, state }` | `template-state` SSE / `GET /api/template/state` |
+| `template.state` | `{ template, revision, state, hostTimeMs? }` | lightweight `template-state` SSE push / initial snapshot; also delivered to hidden-cached views |
 | `template.reloaded` | `{ template }` | `template-reloaded` SSE (planned) |
 | `theme.changed` | `{ scope, theme }` | `theme-changed` |
 | `stats.updated` | `{ cpu?, memory?, battery?, network? }` | host polling, only while subscribed |
@@ -316,6 +317,8 @@ ignored (state is republished unchanged).
 | `providers.get` | `providers` | `{ id: string }` | `ProviderEntry` or `not-found` |
 | `surface.show` | `host.surface` | `{ id: string }` | `{ ok: true }` |
 | `surface.hide` | `host.surface` | `{ id: string }` | `{ ok: true }` |
+| `surface.setKeyboard` | `host.surface` | `{ id: string; keyboard: "none" \| "on_demand" \| "exclusive" }` | `{ ok: true }` (runtime layer-shell keyboard mode) |
+| `surface.setInput` | `host.surface` | `{ id: string; input: "auto" \| "none" }` | `{ ok: true }` (runtime pointer input-region policy) |
 
 ### 4.6 Host diagnostics
 
@@ -349,6 +352,9 @@ restarted.
 - `surface.show` / `surface.hide` only control host-owned surfaces. Hidden
   surfaces do not hold keyboard focus. Showing an `exclusive` overlay requests
   keyboard focus; hiding it must release focus back to the active window.
+- `surface.setKeyboard` updates the layer-shell keyboard interactivity of all
+  views for that surface (`none` / `on_demand` / `exclusive`);
+  `surface.setInput` updates the pointer input-region policy (`auto` / `none`).
 - Providers are declared in the manifest (`manifest.md` §3.3). The host polls
   them on independent threads and pushes `providers.reset` to surfaces with the
   `providers` capability when their values change (this does not trigger a full

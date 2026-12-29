@@ -456,6 +456,18 @@ bash scripts/e2e-host.sh
 
 ---
 
+## 8.5 実ウィンドウと WebKit クロームの組み合わせ
+
+- 実アプリを表示する領域は Template の `__misty_on_layout` が配置し、WebDesk の
+  WebKit surface は `layer: "background"` に置くと背面のキャンバスとして機能する。
+- 実ウィンドウの上に WebKit の装飾を重ねたい場合は manifest の surface に
+  `"transparent": true` と必要に応じて `"input": "none"` を設定する。
+- 実行時の入力制御は `surface.setKeyboard` / `surface.setInput`（`host.surface`）で行える。
+- `template-state` は `w.onTemplateState(cb)`（`template.state` イベント、`hostTimeMs` 付き）で
+  低遅延に購読でき、`w.on("windows.transitionDone", cb)` でウィンドウ遷移完了を観測できる。
+- `__misty_on_transition` は `cubic-bezier(...)`、`from`、`resize: "defer"`、`close` を
+  サポートする（Misty Core `docs/js-api.md` 参照）。
+
 ## 9. 次に読むもの
 
 - `docs/design-guide.md` — デザイン原則、トークン、コンポーネント、モーション、レシピ

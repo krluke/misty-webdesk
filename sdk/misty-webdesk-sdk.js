@@ -10,6 +10,7 @@ export function createWebdesk(bootstrap = globalThis.__webdesk) {
   let providers = null;
   let visibility = { visible: bootstrap.surface ? bootstrap.surface.visible !== false : true };
   const stateListeners = new Set();
+  const templateStateListeners = new Set();
   const statsListeners = new Set();
   const providerListeners = new Set();
   const visibilityListeners = new Set();
@@ -49,7 +50,19 @@ export function createWebdesk(bootstrap = globalThis.__webdesk) {
     emit(visibilityListeners, visibility, "visibility");
   }
 
+  function setTemplateState(payload) {
+    if (!payload || typeof payload !== "object") return;
+    if (snapshot) {
+      snapshot = {
+        ...snapshot,
+        template: { ...(snapshot.template || {}), ...payload },
+      };
+    }
+    emit(templateStateListeners, payload, "template");
+  }
+
   bootstrap.on("state.reset", setSnapshot);
+  bootstrap.on("template.state", setTemplateState);
   bootstrap.on("stats.reset", setStats);
   bootstrap.on("providers.reset", setProviders);
   bootstrap.on("surface.visibility", setVisibility);
@@ -87,6 +100,9 @@ export function createWebdesk(bootstrap = globalThis.__webdesk) {
     },
     onState(cb) {
       return subscribe(stateListeners, snapshot, cb, "state");
+    },
+    onTemplateState(cb) {
+      return subscribe(templateStateListeners, snapshot && snapshot.template, cb, "template");
     },
     onStats(cb) {
       return subscribe(statsListeners, stats || (snapshot && snapshot.stats) || null, cb, "stats");
@@ -166,8 +182,20 @@ export function createWebdesk(bootstrap = globalThis.__webdesk) {
       show(id) {
         return invoke("surface.show", { id: String(id) });
       },
+      setKeyboard(id, keyboard) {
+        return invoke("surface.setKeyboard", { id: String(id), keyboard: String(keyboard) });
+      },
+      setInput(id, input) {
+        return invoke("surface.setInput", { id: String(id), input: String(input) });
+      },
       hide(id) {
         return invoke("surface.hide", { id: String(id) });
+      },
+      setKeyboard(id, keyboard) {
+        return invoke("surface.setKeyboard", { id: String(id), keyboard: String(keyboard) });
+      },
+      setInput(id, input) {
+        return invoke("surface.setInput", { id: String(id), input: String(input) });
       },
       list() {
         return invoke("surface.list", {});
@@ -343,6 +371,7 @@ export function createMockWebdesk(options = {}) {
     eventListeners.get(event).add(cb);
     return () => eventListeners.get(event)?.delete(cb);
   }
+  let lastTemplateEnvelope = JSON.stringify(snapshot.template || null);
   function notify() {
     for (const cb of [...listeners]) {
       try {
@@ -350,6 +379,14 @@ export function createMockWebdesk(options = {}) {
       } catch (err) {
         console.error(err);
       }
+    }
+    const envelope = JSON.stringify(snapshot.template || null);
+    if (envelope !== lastTemplateEnvelope) {
+      lastTemplateEnvelope = envelope;
+      emitEvent("template.state", {
+        ...(snapshot.template || {}),
+        hostTimeMs: Date.now(),
+      });
     }
   }
   const baseLayout = { mode: "columns", gap: 12 };
@@ -513,6 +550,11 @@ export function createMockWebdesk(options = {}) {
       listeners.add(cb);
       cb(snapshot);
       return () => listeners.delete(cb);
+    },
+    onTemplateState(cb) {
+      const off = onEvent("template.state", cb);
+      if (snapshot.template) cb({ ...snapshot.template, hostTimeMs: Date.now() });
+      return off;
     },
     onStats(cb) {
       const off = onEvent("stats.reset", cb);

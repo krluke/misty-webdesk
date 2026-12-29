@@ -168,10 +168,12 @@ test("SDK wrapper merges partial events and notifies dedicated listeners", async
   const providersSeen = [];
   const visibilitySeen = [];
   const statesSeen = [];
+  const templateSeen = [];
   w.onStats((value) => statsSeen.push(value));
   w.onProviders((value) => providersSeen.push(value));
   w.onVisibility((value) => visibilitySeen.push(value.visible));
   w.onState((value) => statesSeen.push(value));
+  w.onTemplateState((value) => templateSeen.push(value));
   assert.equal(statsSeen.length, 1);
 
   emit("stats.reset", { cpu: { usage: 0.4 } });
@@ -181,9 +183,16 @@ test("SDK wrapper merges partial events and notifies dedicated listeners", async
   assert.equal(w.providers.snapshot().loadavg.status, "ok");
   emit("surface.visibility", { visible: false });
   assert.equal(w.currentSurface().visible, false);
+  emit("template.state", { template: "webdesk", revision: 7, state: { marker: 1 }, hostTimeMs: 123 });
+  assert.equal(w.snapshot().template.revision, 7);
+  assert.equal(w.snapshot().template.state.marker, 1);
+  assert.equal(templateSeen.at(-1).hostTimeMs, 123);
+  assert.equal(statesSeen.length, 1);
 
   assert.equal(statsSeen.at(-1).cpu.usage, 0.4);
   assert.equal(providersSeen.at(-1).loadavg.status, "ok");
   assert.deepEqual(visibilitySeen, [true, false]);
   assert.equal(statesSeen.length, 1);
+  assert.deepEqual(await w.surface.setKeyboard("panel", "exclusive"), { ok: true });
+  assert.deepEqual(await w.surface.setInput("panel", "none"), { ok: true });
 });

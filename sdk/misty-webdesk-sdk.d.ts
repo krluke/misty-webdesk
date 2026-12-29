@@ -24,6 +24,8 @@ export interface SurfaceInfo {
   height: number;
   scale: number;
   visible: boolean;
+  transparent?: boolean;
+  input?: "auto" | "none";
 }
 
 export interface SurfaceVisibilityEvent {
@@ -164,6 +166,8 @@ export interface TemplateStateEnvelope<TState = WebdeskTemplateState | null> {
   template: string | null;
   revision: number;
   state: TState;
+  /** Host wall clock (ms) when the envelope was delivered/observed. */
+  hostTimeMs?: number;
 }
 
 export interface AppInfo {
@@ -295,10 +299,16 @@ export interface WindowsFocusedEvent {
   id: number;
 }
 
+export interface WindowsTransitionDoneEvent {
+  id: number;
+  kind: "open" | "move" | "zoom";
+}
+
 export interface TemplateStateEvent {
   template: string | null;
   revision: number;
   state: WebdeskTemplateState | null;
+  hostTimeMs?: number;
 }
 
 export interface ThemeChangedEvent {
@@ -319,6 +329,7 @@ export interface WebdeskEventMap {
   "windows.closed": WindowsClosedEvent;
   "windows.updated": WindowsUpdatedEvent;
   "windows.focused": WindowsFocusedEvent;
+  "windows.transitionDone": WindowsTransitionDoneEvent;
   "template.state": TemplateStateEvent;
   "template.reloaded": { template: string | null };
   "theme.changed": ThemeChangedEvent;
@@ -333,6 +344,8 @@ export interface Webdesk extends WebdeskBootstrap {
 
   /** Full state snapshot (`state.reset`). Does not fire for stats/providers. */
   onState(cb: (snapshot: InitialSnapshot) => void): () => void;
+  /** Lightweight template-state updates (no full snapshot refetch). */
+  onTemplateState(cb: (event: TemplateStateEvent) => void): () => void;
   /** Lightweight CPU/memory/battery/network updates (`stats.reset`). */
   onStats(cb: (stats: StatsSnapshot) => void): () => void;
   /** Provider updates (`providers.reset`; only surfaces with `providers`). */
@@ -375,6 +388,11 @@ export interface Webdesk extends WebdeskBootstrap {
   surface: {
     show(id: string): Promise<OkResult>;
     hide(id: string): Promise<OkResult>;
+    setKeyboard(
+      id: string,
+      keyboard: "none" | "on_demand" | "exclusive",
+    ): Promise<OkResult>;
+    setInput(id: string, input: "auto" | "none"): Promise<OkResult>;
     list(): Promise<SurfaceInfo[]>;
   };
   theme: {

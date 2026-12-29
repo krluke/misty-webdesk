@@ -64,6 +64,20 @@ fn default_keyboard() -> KeyboardKind {
     KeyboardKind::None
 }
 
+/// Manifest-level pointer input policy for a WebKit surface.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum PointerInput {
+    Auto,
+    None,
+}
+
+impl Default for PointerInput {
+    fn default() -> Self {
+        PointerInput::Auto
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum SurfaceEngine {
@@ -201,6 +215,13 @@ pub struct SurfaceSpec {
     /// `surface.hide`, so rapid show/hide cycles do not respawn the process.
     #[serde(default)]
     pub hidden_cache_ms: u32,
+    /// Render the WebKit surface with a transparent background (WebKit only).
+    /// The page must keep `html`/`body` transparent.
+    #[serde(default)]
+    pub transparent: bool,
+    /// Pointer input policy: `"auto"` (default) or `"none"` (empty input region).
+    #[serde(default, rename = "input")]
+    pub input: PointerInput,
 }
 
 impl SurfaceSpec {
@@ -221,7 +242,9 @@ impl SurfaceSpec {
             return true;
         }
         let cap = match method {
-            "surface.show" | "surface.hide" => "host.surface",
+            "surface.show" | "surface.hide" | "surface.setKeyboard" | "surface.setInput" => {
+                "host.surface"
+            }
             "host.diagnostics" => "host.diagnostics",
             _ => match method.split_once('.') {
                 Some((head, _)) => head,
@@ -361,6 +384,12 @@ impl Manifest {
             {
                 errors.push(format!(
                     "surface {:?}: native engine is only supported on background surfaces",
+                    surface.id
+                ));
+            }
+            if surface.transparent && surface.engine == SurfaceEngine::Native {
+                errors.push(format!(
+                    "surface {:?}: transparent is only supported for webkit surfaces",
                     surface.id
                 ));
             }
@@ -703,6 +732,8 @@ mod tests {
             "theme.set",
             "surface.show",
             "surface.hide",
+            "surface.setKeyboard",
+            "surface.setInput",
         ] {
             assert!(!background.allows_method(method), "background must deny {method}");
         }
@@ -710,6 +741,8 @@ mod tests {
         let overlay = m.surface("overlay").expect("overlay");
         assert!(overlay.allows_method("surface.show"));
         assert!(overlay.allows_method("surface.hide"));
+        assert!(overlay.allows_method("surface.setKeyboard"));
+        assert!(overlay.allows_method("surface.setInput"));
         assert!(!overlay.allows_method("windows.focus"));
 
         let panel = m.surface("panel").expect("panel");
@@ -721,6 +754,35 @@ mod tests {
         assert!(panel.allows_method("template.command"));
         assert!(!panel.allows_method("surface.show"));
         assert!(!panel.allows_method("theme.set"));
+    }
+
+    #[test]
+    fn parses_transparent_and_input_passthrough_surface_fields() {
+        let raw = r#"{
+          "version": 1,
+          "surfaces": [
+            {"id":"chrome","page":"index.html","layer":"overlay","transparent":true,"input":"none","capabilities":["host.surface"]},
+            {"id":"background","engine":"native","layer":"background"}
+          ]
+        }"#;
+        let m = Manifest::parse(raw).expect("valid manifest");
+        let chrome = m.surface("chrome").expect("chrome");
+        assert!(chrome.transparent);
+        assert_eq!(chrome.input, crate::manifest::PointerInput::None);
+        assert!(chrome.allows_method("surface.setInput"));
+        let bg = m.surface("background").expect("background");
+        assert!(!bg.transparent);
+        assert_eq!(bg.input, crate::manifest::PointerInput::Auto);
+
+        let bad = r#"{
+          "version": 1,
+          "surfaces": [
+            {"id":"background","engine":"native","layer":"background","transparent":true}
+          ]
+        }"#;
+        let errors = Manifest::parse(bad).expect_err("native transparent rejected");
+        assert!(errors.join("
+").contains("transparent is only supported for webkit surfaces"));
     }
 
     #[test]

@@ -67,6 +67,30 @@ interface MistyPlacement {
   minH?: number;
   maxW?: number;
   maxH?: number;
+  /** Clip rendering and pointer hit-testing to this output-local logical rect. */
+  clip?: { x: number; y: number; w: number; h: number };
+  /** false = display-only preview (no pointer hit-testing / click focus). */
+  interactive?: boolean;
+  /** Park position (output-local) remembered while hidden for unhide animation. */
+  park?: { x: number; y: number };
+}
+
+interface MistyTransitionRect {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+interface MistyTransitionSpec {
+  duration?: number;
+  easing?: string;
+  fade?: boolean;
+  slide?: boolean;
+  /** Output-local start rectangle (open/move/zoom). */
+  from?: MistyTransitionRect;
+  /** "immediate" (default) | "defer" (defer configure until zoom completes). */
+  resize?: "immediate" | "defer";
 }
 
 interface MistyLayoutOptions {
