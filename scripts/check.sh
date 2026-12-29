@@ -18,6 +18,8 @@ scripts/sync-sdk.sh
 node --check templates/webdesk/config.js
 node --check templates/webdesk/lib/layout.js
 node --check templates/webdesk/ui/webdesk/app.js
+node --check templates/webdesk/ui/webdesk/background.js
+node --check templates/webdesk/ui/webdesk/workspaces.js
 node --check templates/webdesk/ui/webdesk/sdk.js
 node --check tests/e2e/security-server.mjs
 node --check tests/e2e/bridge-proxy.mjs
