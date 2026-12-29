@@ -378,6 +378,7 @@ struct ViewEntry {
     webview: WebView,
     initialized: bool,
     hidden: bool,
+    hidden_seq: u64,
 }
 
 #[derive(Clone)]
@@ -450,6 +451,7 @@ struct AppState {
     surface_visible: HashMap<String, bool>,
     rate_limits: HashMap<String, RateLimit>,
     next_view_id: u64,
+    next_hidden_seq: u64,
     last_generation: u64,
     last_provider_generation: u64,
     last_stats_serial: u64,
@@ -1670,6 +1672,7 @@ fn create_view(
             webview: view.clone(),
             initialized: false,
             hidden: false,
+            hidden_seq: 0,
         });
     }
     window.present();
@@ -1761,12 +1764,20 @@ fn hide_surface(rc: &Rc<RefCell<AppState>>, surface_id: &str) -> Result<Value, H
             let mut st = rc.borrow_mut();
             for view in &mut st.views {
                 if view.surface_id == surface_id && !view.hidden {
+                    let seq = st.next_hidden_seq.wrapping_add(1);
+                    st.next_hidden_seq = seq;
                     view.hidden = true;
-                    cached.push((view.id, view.window.clone(), view.webview.clone()));
+                    view.hidden_seq = seq;
+                    cached.push((
+                        view.id,
+                        view.window.clone(),
+                        view.webview.clone(),
+                        seq,
+                    ));
                 }
             }
         }
-        for (view_id, window, webview) in cached {
+        for (view_id, window, webview, seq) in cached {
             window.set_visible(false);
             dispatch_to_view(&webview, "surface.visibility", &json!({ "visible": false }));
             let weak = Rc::downgrade(rc);
@@ -1780,7 +1791,9 @@ fn hide_surface(rc: &Rc<RefCell<AppState>>, surface_id: &str) -> Result<Value, H
                         let mut st = rc.borrow_mut();
                         st.views
                             .iter()
-                            .position(|v| v.id == view_id && v.hidden)
+                            .position(|v| {
+                                v.id == view_id && v.hidden && v.hidden_seq == seq
+                            })
                             .map(|idx| st.views.remove(idx))
                     };
                     if let Some(view) = removed {
@@ -2656,6 +2669,7 @@ fn main() {
                 surface_visible: initial_visible,
                 rate_limits: HashMap::new(),
                 next_view_id: 1,
+                next_hidden_seq: 0,
                 last_generation: shared.mirror.generation(),
                 last_provider_generation: shared.providers.generation(),
                 last_stats_serial: shared.mirror.stats_serial(),
