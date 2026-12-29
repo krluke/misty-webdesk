@@ -205,7 +205,37 @@ keep that as the source of truth for `nixos-rebuild --flake ...`, or merge it
 into `/etc/nixos` so the classic `sudo nixos-rebuild switch` keeps the WebDesk
 module and the shared `programs.misty.settings`.
 
-## 8. What to capture if something fails
+## 8. Latest candidate closure (2026-12-29)
+
+A candidate NixOS closure with the latest WebDesk `main` and Core
+`feat/workspace-visibility-api` is prepared on the device at
+`/home/luke/misty-webdesk-nixos-lab-latest` (source checkouts:
+`/home/luke/misty-webdesk-main`, `/home/luke/misty-workspace-api`). The
+existing lab at `/home/luke/misty-webdesk-nixos-lab` is left untouched as a
+rollback source.
+
+User-run switch (root required):
+
+```sh
+sudo nixos-rebuild switch --flake /home/luke/misty-webdesk-nixos-lab-latest#nixos-btw
+sudo systemctl restart display-manager
+```
+
+Log into `Misty WebDesk (webdesk)` again, then run the updated read-only check
+from the latest checkout:
+
+```sh
+XDG_RUNTIME_DIR=/run/user/1000 WAYLAND_DISPLAY=wayland-misty-0 \
+  bash /home/luke/misty-webdesk-main/scripts/device-verify-webdesk.sh
+```
+
+The updated script checks the new template `workspace` / `workspaceLayouts`
+state, native background engine, and overlay `hiddenCacheMs` in addition to the
+existing checks. Before the switch, the previously deployed session passes the
+old checks (`DEVICE VERIFY OK`) but correctly fails the new manifest/workspace
+checks because it is still the older build.
+
+## 9. What to capture if something fails
 
 - Output of `scripts/device-verify-webdesk.sh`.
 - `/api/version`, `/api/layers`, `/api/outputs`, `/api/errors` (do not include
