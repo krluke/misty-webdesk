@@ -6,27 +6,74 @@ export function createWebdesk(bootstrap = globalThis.__webdesk) {
   if (!bootstrap) return createMockWebdesk();
 
   let snapshot = null;
+  let stats = null;
+  let providers = null;
+  let visibility = { visible: bootstrap.surface ? bootstrap.surface.visible !== false : true };
   const stateListeners = new Set();
+  const statsListeners = new Set();
+  const providerListeners = new Set();
+  const visibilityListeners = new Set();
 
-  function setSnapshot(next) {
-    snapshot = next || null;
-    for (const cb of [...stateListeners]) {
+  function emit(listeners, payload, label) {
+    for (const cb of [...listeners]) {
       try {
-        cb(snapshot);
+        cb(payload);
       } catch (err) {
-        console.error("webdesk state listener failed:", err);
+        console.error(`webdesk ${label} listener failed:`, err);
       }
     }
   }
 
+  function setSnapshot(next) {
+    snapshot = next || null;
+    if (snapshot && snapshot.stats) stats = snapshot.stats;
+    if (snapshot && snapshot.providers) providers = snapshot.providers;
+    emit(stateListeners, snapshot, "state");
+  }
+
+  function setStats(next) {
+    stats = next || {};
+    if (snapshot) snapshot = { ...snapshot, stats };
+    emit(statsListeners, stats, "stats");
+  }
+
+  function setProviders(next) {
+    providers = next || {};
+    if (snapshot) snapshot = { ...snapshot, providers };
+    emit(providerListeners, providers, "providers");
+  }
+
+  function setVisibility(next) {
+    visibility = { visible: !(next && next.visible === false) };
+    if (bootstrap.surface) bootstrap.surface.visible = visibility.visible;
+    emit(visibilityListeners, visibility, "visibility");
+  }
+
   bootstrap.on("state.reset", setSnapshot);
+  bootstrap.on("stats.reset", setStats);
+  bootstrap.on("providers.reset", setProviders);
+  bootstrap.on("surface.visibility", setVisibility);
   const ready = Promise.resolve(bootstrap.ready).then((initial) => {
     if (!snapshot) setSnapshot(initial);
+    if (!stats && snapshot && snapshot.stats) stats = snapshot.stats;
+    if (!providers && snapshot && snapshot.providers) providers = snapshot.providers;
     return snapshot;
   });
 
   function invoke(method, params) {
     return bootstrap.invoke(method, params);
+  }
+
+  function subscribe(listeners, current, cb, label) {
+    listeners.add(cb);
+    if (current != null) {
+      try {
+        cb(current);
+      } catch (err) {
+        console.error(`webdesk ${label} listener failed:`, err);
+      }
+    }
+    return () => listeners.delete(cb);
   }
 
   return {
@@ -39,15 +86,21 @@ export function createWebdesk(bootstrap = globalThis.__webdesk) {
       return snapshot;
     },
     onState(cb) {
-      stateListeners.add(cb);
-      if (snapshot) {
-        try {
-          cb(snapshot);
-        } catch (err) {
-          console.error("webdesk state listener failed:", err);
-        }
-      }
-      return () => stateListeners.delete(cb);
+      return subscribe(stateListeners, snapshot, cb, "state");
+    },
+    onStats(cb) {
+      return subscribe(statsListeners, stats || (snapshot && snapshot.stats) || null, cb, "stats");
+    },
+    onProviders(cb) {
+      return subscribe(
+        providerListeners,
+        providers || (snapshot && snapshot.providers) || null,
+        cb,
+        "providers",
+      );
+    },
+    onVisibility(cb) {
+      return subscribe(visibilityListeners, visibility, cb, "visibility");
     },
     on(event, cb) {
       return bootstrap.on(event, cb);
@@ -102,6 +155,9 @@ export function createWebdesk(bootstrap = globalThis.__webdesk) {
       unsubscribe() {
         return invoke("stats.unsubscribe", {});
       },
+      snapshot() {
+        return stats || (snapshot && snapshot.stats) || {};
+      },
     },
     surface: {
       show(id) {
@@ -130,7 +186,7 @@ export function createWebdesk(bootstrap = globalThis.__webdesk) {
         return invoke("providers.get", { id: String(id) });
       },
       snapshot() {
-        return (snapshot && snapshot.providers) || {};
+        return providers || (snapshot && snapshot.providers) || {};
       },
     },
     host: {
@@ -262,6 +318,23 @@ export function createMockWebdesk(options = {}) {
     },
   };
   const listeners = new Set();
+  const eventListeners = new Map();
+  let surfaceVisible = surface !== "overlay";
+  let providerPushed = false;
+  function emitEvent(event, payload) {
+    for (const cb of [...(eventListeners.get(event) || [])]) {
+      try {
+        cb(payload);
+      } catch (err) {
+        console.error(err);
+      }
+    }
+  }
+  function onEvent(event, cb) {
+    if (!eventListeners.has(event)) eventListeners.set(event, new Set());
+    eventListeners.get(event).add(cb);
+    return () => eventListeners.get(event)?.delete(cb);
+  }
   function notify() {
     for (const cb of [...listeners]) {
       try {
@@ -384,7 +457,7 @@ export function createMockWebdesk(options = {}) {
         width: 956,
         height: surface === "panel" ? 40 : 600,
         scale: 1,
-        visible: true,
+        visible: surfaceVisible,
       };
     },
     snapshot() {
@@ -395,14 +468,33 @@ export function createMockWebdesk(options = {}) {
       cb(snapshot);
       return () => listeners.delete(cb);
     },
-    on() {
-      return () => {};
+    onStats(cb) {
+      const off = onEvent("stats.reset", cb);
+      cb(snapshot.stats);
+      return off;
+    },
+    onProviders(cb) {
+      const off = onEvent("providers.reset", cb);
+      cb(snapshot.providers || {});
+      return off;
+    },
+    onVisibility(cb) {
+      const off = onEvent("surface.visibility", cb);
+      cb({ visible: surfaceVisible });
+      return off;
+    },
+    on(event, cb) {
+      return onEvent(event, cb);
     },
     async invoke(method, params) {
       if (method === "state.snapshot") return snapshot;
       if (method === "host.info") return snapshot.host;
       if (method === "surface.list") return [];
-      if (method === "stats.subscribe" || method === "stats.unsubscribe") return { ok: true };
+      if (method === "stats.subscribe") {
+        setTimeout(() => emitEvent("stats.reset", { ...snapshot.stats }), 0);
+        return { ok: true };
+      }
+      if (method === "stats.unsubscribe") return { ok: true };
       if (method === "stats.get") return snapshot.stats;
       if (method === "providers.list") return Object.values(snapshot.providers || {});
       if (method === "providers.get") {
@@ -517,6 +609,7 @@ export function createMockWebdesk(options = {}) {
     },
     stats: {
       async subscribe() {
+        setTimeout(() => emitEvent("stats.reset", { ...snapshot.stats }), 0);
         return { ok: true };
       },
       async unsubscribe() {
@@ -525,18 +618,26 @@ export function createMockWebdesk(options = {}) {
     },
     surface: {
       async show(id) {
-        if (id === "overlay") {
+        if (String(id) === surface) {
+          surfaceVisible = true;
+          emitEvent("surface.visibility", { visible: true });
+        }
+        if (String(id) === "overlay" && typeof location !== "undefined") {
           const url = new URL(location.href);
           url.searchParams.set("surface", "overlay");
-          window.location.href = url.toString();
+          location.href = url.toString();
         }
         return { ok: true };
       },
       async hide(id) {
-        if (id === "overlay") {
+        if (String(id) === surface) {
+          surfaceVisible = false;
+          emitEvent("surface.visibility", { visible: false });
+        }
+        if (String(id) === "overlay" && typeof location !== "undefined") {
           const url = new URL(location.href);
           url.searchParams.set("surface", "panel");
-          window.location.href = url.toString();
+          location.href = url.toString();
         }
         return { ok: true };
       },
@@ -554,6 +655,10 @@ export function createMockWebdesk(options = {}) {
     },
     providers: {
       async list() {
+        if (!providerPushed) {
+          providerPushed = true;
+          setTimeout(() => emitEvent("providers.reset", snapshot.providers || {}), 0);
+        }
         return Object.values(snapshot.providers || {});
       },
       async get(id) {

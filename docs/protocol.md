@@ -179,6 +179,17 @@ Host events use the same names as the SDK subscriptions:
 | `stats.updated` | `{ cpu?, memory?, battery?, network? }` | host polling, only while subscribed |
 | `host.bridge` | `{ status }` | host connection state changes |
 
+SDK event contract:
+
+- `state.reset` is the full snapshot and drives `onState` / `snapshot()`.
+- `stats.reset` and `providers.reset` are partial updates. The SDK merges them
+  into `snapshot().stats` / `snapshot().providers` (`stats.snapshot()` /
+  `providers.snapshot()`) and notifies `onStats` / `onProviders` without firing
+  `onState`.
+- `surface.visibility` drives `onVisibility` and updates
+  `currentSurface().visible`.
+- `on(event, cb)` remains a raw passthrough for any host event.
+
 Ordering and reconnect rules:
 
 - SSE has no replay. On every connect or reconnect the host fetches a fresh

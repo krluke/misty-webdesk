@@ -16,10 +16,20 @@ export interface SurfaceInfo {
   visible: boolean;
 }
 
+export interface StatsSnapshot {
+  cpu?: unknown;
+  memory?: unknown;
+  battery?: unknown;
+  network?: unknown;
+}
+
 export interface Webdesk extends WebdeskBootstrap {
   currentSurface(): SurfaceInfo | null;
   snapshot(): InitialSnapshot | null;
   onState(cb: (snapshot: InitialSnapshot) => void): () => void;
+  onStats(cb: (stats: StatsSnapshot) => void): () => void;
+  onProviders(cb: (providers: Record<string, ProviderEntry>) => void): () => void;
+  onVisibility(cb: (event: { visible: boolean }) => void): () => void;
   windows: {
     focus(id: number): Promise<unknown>;
     close(id?: number): Promise<unknown>;
@@ -37,6 +47,7 @@ export interface Webdesk extends WebdeskBootstrap {
   stats: {
     subscribe(keys?: string[]): Promise<unknown>;
     unsubscribe(): Promise<unknown>;
+    snapshot(): StatsSnapshot;
   };
   surface: {
     show(id: string): Promise<unknown>;
@@ -69,7 +80,7 @@ export interface WindowFlagsPatch {
 export interface HostDiagnostics {
   uptimeSeconds: number;
   views: number;
-  surfaces: Array<{ id: string; output: string; initialized: boolean }>;
+  surfaces: Array<{ id: string; output: string; initialized: boolean; hidden?: boolean }>;
   webProcessTerminations: Record<string, number>;
   totalWebProcessTerminations: number;
   lastWebProcessTermination: { surface: string; reason: string } | null;
@@ -102,7 +113,7 @@ export interface InitialSnapshot {
   };
   template: { template: string | null; revision: number; state: unknown };
   apps: unknown[];
-  stats: { cpu?: unknown; memory?: unknown };
+  stats: StatsSnapshot;
   providers?: Record<string, ProviderEntry>;
   host: { version: string; surfaceId: string; bridge: string; engine: string };
 }

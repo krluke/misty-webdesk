@@ -4,6 +4,11 @@
 
 ### Added
 
+- SDK partial-event API: `onStats`, `onProviders`, and `onVisibility` were
+  added alongside `stats.snapshot()`. The SDK merges `stats.reset` /
+  `providers.reset` into `snapshot()` without triggering `onState`, and the
+  browser mock now emits those events (plus `surface.visibility`) for local
+  development and tests. `HostDiagnostics.surfaces` includes `hidden`.
 - Workspace integration with Core: the template reads `Misty.workspace()` as
   the authoritative active workspace, follows `state-changed.workspace`, and
   Core now hides stale-workspace windows before running JS layout.
