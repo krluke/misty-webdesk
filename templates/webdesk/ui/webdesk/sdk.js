@@ -191,12 +191,6 @@ export function createWebdesk(bootstrap = globalThis.__webdesk) {
       hide(id) {
         return invoke("surface.hide", { id: String(id) });
       },
-      setKeyboard(id, keyboard) {
-        return invoke("surface.setKeyboard", { id: String(id), keyboard: String(keyboard) });
-      },
-      setInput(id, input) {
-        return invoke("surface.setInput", { id: String(id), input: String(input) });
-      },
       list() {
         return invoke("surface.list", {});
       },
@@ -722,6 +716,18 @@ export function createMockWebdesk(options = {}) {
           const url = new URL(location.href);
           url.searchParams.set("surface", "panel");
           location.href = url.toString();
+        }
+        return { ok: true };
+      },
+      async setKeyboard(id, keyboard) {
+        if (!["none", "on_demand", "exclusive"].includes(String(keyboard))) {
+          throw { code: "invalid-params", message: "unknown keyboard mode" };
+        }
+        return { ok: true };
+      },
+      async setInput(id, input) {
+        if (!["auto", "none"].includes(String(input))) {
+          throw { code: "invalid-params", message: "unknown input mode" };
         }
         return { ok: true };
       },
