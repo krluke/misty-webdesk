@@ -449,6 +449,7 @@ for _ in $(seq 1 150); do
   if printf '%s' "$layers" | grep -q 'webdesk-probe' && \
      printf '%s' "$layers" | grep -q 'webdesk-template-probe' && \
      printf '%s' "$layers" | grep -q 'webdesk-providers-probe' && \
+     printf '%s' "$layers" | grep -q 'webdesk-surface-probe' && \
      printf '%s' "$layers" | grep -q 'webdesk-windows-probe'; then
     break
   fi
@@ -457,6 +458,7 @@ done
 printf '%s' "$layers" | grep -q 'webdesk-probe' || fail "probe layer surface missing: $layers"
 printf '%s' "$layers" | grep -q 'webdesk-template-probe' || fail "template-probe layer surface missing: $layers"
 printf '%s' "$layers" | grep -q 'webdesk-providers-probe' || fail "providers-probe layer surface missing: $layers"
+printf '%s' "$layers" | grep -q 'webdesk-surface-probe' || fail "surface-probe layer surface missing: $layers"
 printf '%s' "$layers" | grep -q 'webdesk-windows-probe' || fail "windows-probe layer surface missing: $layers"
 
 for _ in $(seq 1 200); do
@@ -464,6 +466,7 @@ for _ in $(seq 1 200); do
   if [ "$(report_value probe-done)" = "1" ] && \
      [ "$(report_value template-done)" = "1" ] && \
      [ "$(report_value providers-done)" = "1" ] && \
+     [ "$(report_value surface-probe-done)" = "1" ] && \
      [ "$(report_value windows-done)" = "1" ]; then
     break
   fi
@@ -472,6 +475,7 @@ done
 [ "$(report_value probe-done)" = "1" ] || fail "security probe did not finish"
 [ "$(report_value template-done)" = "1" ] || fail "template probe did not finish"
 [ "$(report_value providers-done)" = "1" ] || fail "providers probe did not finish"
+[ "$(report_value surface-probe-done)" = "1" ] || fail "surface probe did not finish"
 [ "$(report_value windows-done)" = "1" ] || fail "windows probe did not finish"
 
 check_eq bootstrap present
@@ -549,7 +553,15 @@ check_eq provider-invalid invalid-params
 check_eq provider-state-push present
 check_eq host-diagnostics present
 check_eq host-diagnostics-rpc present
-pass "manifest-declared file/command providers are collected and pushed only to capable surfaces"
+check_eq surface-cache-hidden-flag true
+check_eq surface-cache-reuses-view yes
+check_eq surface-cache-shown-flag false
+check_eq surface-visibility-events hidden,visible
+check_eq surface-probe-hidden 1
+check_eq surface-cache-expired removed
+check_eq surface-cache-recreated yes
+check_eq surface-probe-recreated 1
+pass "hidden surface cache reuses views, emits visibility events, and expires/recreates after hiddenCacheMs"
 
 check_eq windows-surface-id windows-probe
 check_eq windows-setflags-invalid err:invalid-params

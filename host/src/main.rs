@@ -469,6 +469,7 @@ fn diagnostics_json(st: &AppState) -> Value {
             "id": view.surface_id,
             "output": view.output,
             "initialized": view.initialized,
+            "hidden": view.hidden,
         }));
     }
     for bg in &st.native_backgrounds {

@@ -80,7 +80,47 @@ async function main() {
   await wait(1400);
   off();
   await report("provider-state-push", pushed ? "present" : "absent");
+  await checkSurfaceCacheExpiry(w);
   await report("providers-done", "1");
+}
+
+async function checkSurfaceCacheExpiry(w) {
+  // Wait for surface.js to hide itself (and mark the shared phase).
+  for (let i = 0; i < 80; i++) {
+    if (localStorage.getItem("surface-probe-phase") === "expire") break;
+    await wait(100);
+  }
+  if (localStorage.getItem("surface-probe-phase") !== "expire") {
+    await report("surface-cache-expiry", "timeout");
+    return;
+  }
+  // hiddenCacheMs is 800ms in manifest.json; wait past it plus margin.
+  await wait(1600);
+  const afterExpiry = await w.invoke("host.diagnostics", {});
+  const expiredEntry = findSurface(afterExpiry, "surface-probe");
+  await report("surface-cache-expired", expiredEntry ? "still-present" : "removed");
+
+  await w.invoke("surface.show", { id: "surface-probe" });
+  let recreated = false;
+  for (let i = 0; i < 80; i++) {
+    await wait(100);
+    const restored = await w.invoke("host.diagnostics", {});
+    const entry = findSurface(restored, "surface-probe");
+    if (entry && !entry.hidden) {
+      recreated = true;
+      break;
+    }
+  }
+  await report("surface-cache-recreated", recreated ? "yes" : "no");
+  for (let i = 0; i < 80; i++) {
+    if (localStorage.getItem("surface-probe-phase") === "done") break;
+    await wait(100);
+  }
+}
+
+function findSurface(diagnostics, id) {
+  if (!diagnostics || !Array.isArray(diagnostics.surfaces)) return null;
+  return diagnostics.surfaces.find((entry) => entry && entry.id === id) || null;
 }
 
 main().catch(async (err) => {

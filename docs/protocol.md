@@ -310,7 +310,7 @@ ignored (state is republished unchanged).
 interface HostDiagnostics {
   uptimeSeconds: number;
   views: number;
-  surfaces: Array<{ id: string; output: string; initialized: boolean }>;
+  surfaces: Array<{ id: string; output: string; initialized: boolean; hidden: boolean }>;
   webProcessTerminations: Record<string, number>; // per surface id
   totalWebProcessTerminations: number;
   lastWebProcessTermination: { surface: string; reason: string } | null;

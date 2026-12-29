@@ -44,7 +44,18 @@
       "width": 240,
       "height": 36,
       "keyboard": "none",
-      "capabilities": ["providers", "host.diagnostics"]
+      "capabilities": ["providers", "host.diagnostics", "host.surface"]
+    },
+    {
+      "id": "surface-probe",
+      "page": "surface.html",
+      "layer": "top",
+      "anchor": ["bottom", "left"],
+      "width": 240,
+      "height": 36,
+      "keyboard": "none",
+      "hiddenCacheMs": 800,
+      "capabilities": ["host.surface", "host.diagnostics"]
     },
     {
       "id": "windows-probe",
