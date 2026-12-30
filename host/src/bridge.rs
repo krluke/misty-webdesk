@@ -485,20 +485,21 @@ impl Mirror {
 
     /// Update template state directly from the SSE `template-state` event so
     /// no extra HTTP round-trip is needed.
+    ///
+    /// The same event is forwarded to WebViews as the lightweight
+    /// `template.state` message. Do not bump `generation` here: `broadcast_state`
+    /// would otherwise send a full `state.reset` snapshot (windows/outputs/etc.)
+    /// for every template transition, duplicating the event and evaluating an
+    /// extra full-page JS payload on the animation critical path.
     pub fn set_template_state_from_event(&self, event: &Value) {
         let value = json!({
             "template": event.get("template").cloned().unwrap_or(Value::Null),
             "revision": event.get("revision").cloned().unwrap_or(json!(0)),
             "state": event.get("state").cloned().unwrap_or(Value::Null),
         });
-        self.apply_section("template state", Ok(value), |g, value| {
-            if g.template_state == value {
-                false
-            } else {
-                g.template_state = value;
-                true
-            }
-        });
+        if let Ok(mut g) = self.inner.lock() {
+            g.template_state = value;
+        }
     }
 
     pub fn refresh_stats(&self, client: &BridgeClient) {
@@ -662,6 +663,24 @@ mod mirror_tests {
             }
         });
         assert_eq!(mirror.generation(), start + 1);
+    }
+
+    #[test]
+    fn template_state_event_updates_snapshot_without_bumping_generation() {
+        let mirror = Mirror::new();
+        mirror.set_connected(true, None);
+        let start = mirror.generation();
+        mirror.set_template_state_from_event(&json!({
+            "type": "template-state",
+            "template": "compositor",
+            "revision": 7,
+            "state": { "activeWorkspace": 2 }
+        }));
+        assert_eq!(mirror.generation(), start);
+        let snapshot = mirror.snapshot("desk");
+        assert_eq!(snapshot["template"]["template"], "compositor");
+        assert_eq!(snapshot["template"]["revision"], 7);
+        assert_eq!(snapshot["template"]["state"]["activeWorkspace"], 2);
     }
 
     #[test]

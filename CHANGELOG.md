@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Fixed
+
+- Template state SSE updates no longer bump the host mirror generation. This
+  stops `broadcast_state` from sending a full `state.reset` snapshot (windows,
+  outputs, providers, etc.) in addition to the lightweight `template.state`
+  event on every compositor transition, removing duplicate JS evaluation from
+  the animation critical path.
+
 ### Added
 
 - WebDesk design guide (`docs/design-guide.md`): design principles, surface
