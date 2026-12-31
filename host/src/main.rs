@@ -21,7 +21,10 @@ use std::{
     path::PathBuf,
     process::{Command, Stdio},
     rc::{Rc, Weak},
-    sync::{mpsc, Arc, Mutex},
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        mpsc, Arc, Mutex,
+    },
     thread,
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
@@ -344,10 +347,47 @@ fn spawn_provider_threads(specs: Vec<ProviderSpec>, store: ProviderStore) {
                 if let Err(err) = result {
                     eprintln!("webdesk-host: provider {:?} error: {err}", spec.id);
                 }
+                wake_host_main();
             }
             thread::sleep(Duration::from_millis(spec.interval_ms));
         });
     }
+}
+
+thread_local! {
+    /// Main-thread AppState handle used by cross-thread immediate wakeups.
+    static HOST_WAKE_RC: RefCell<Option<Rc<RefCell<AppState>>>> = const { RefCell::new(None) };
+}
+
+static HOST_WAKE_PENDING: AtomicBool = AtomicBool::new(false);
+
+fn poll_host_once(rc: &Rc<RefCell<AppState>>) {
+    poll_worker_replies(rc);
+    flush_local_replies(rc);
+    refresh_native_backgrounds(rc);
+    broadcast_state(rc);
+    drain_view_events(rc);
+}
+
+/// Wake the GTK main loop immediately after background SSE/provider/worker
+/// activity instead of waiting for the 16ms fallback timer. Coalesces bursts
+/// so a flood of events only schedules one idle callback.
+fn wake_host_main() {
+    if HOST_WAKE_PENDING.swap(true, Ordering::AcqRel) {
+        return;
+    }
+    // Schedule asynchronously on the default (GTK main-thread) context at
+    // default priority. Unlike `idle_add` (DEFAULT_IDLE priority) this is not
+    // starved behind WebKit paint/timeout work while it is animating.
+    glib::idle_add_full(glib::Priority::DEFAULT, move || {
+        HOST_WAKE_PENDING.store(false, Ordering::Release);
+        HOST_WAKE_RC.with(|slot| {
+            if let Some(rc) = slot.borrow().clone() {
+                poll_host_once(&rc);
+            }
+        });
+        glib::ControlFlow::Break
+    });
 }
 
 fn snapshot_for(shared: &Shared, surface_id: &str, include_providers: bool) -> Value {
@@ -510,7 +550,9 @@ fn diagnostics_json(st: &AppState) -> Value {
 fn eval_js(webview: &WebView, script: &str) {
     let webview = webview.clone();
     let script = script.to_string();
-    glib::idle_add_local_once(move || {
+    // Run asynchronously at default priority; plain idle priority is starved
+    // behind paint/timer work while the page is animating, delaying input.
+    glib::idle_add_local_full(glib::Priority::DEFAULT, move || {
         webview.evaluate_javascript(
             &script,
             None,
@@ -522,6 +564,7 @@ fn eval_js(webview: &WebView, script: &str) {
                 }
             },
         );
+        glib::ControlFlow::Break
     });
 }
 
@@ -1653,6 +1696,9 @@ fn create_view(
                 return;
             };
             handle_page_message(&rc, view_id, surface_idx_msg, msg);
+            // Main-thread invoke responses are queued; deliver them now instead
+            // of waiting for the fallback timer tick.
+            flush_local_replies(&rc);
         });
     }
     if !ucm.register_script_message_handler("webdesk", None) {
@@ -2814,6 +2860,7 @@ fn main() {
                     "bridge-connected" => {
                         eprintln!("webdesk-host: bridge event stream connected");
                         mirror.refresh_full(&bridge);
+                        wake_host_main();
                     }
                     "state-changed" => {
                         let domains = event.get("domains").and_then(Value::as_array);
@@ -2837,6 +2884,7 @@ fn main() {
                                 mirror.refresh_state(&bridge);
                             }
                         }
+                        wake_host_main();
                     }
                     "window-opened" | "window-closed" | "window-updated" | "window-focused"
                     | "window-drag-drop" | "window-tagged" | "window-described" => {
@@ -2844,8 +2892,12 @@ fn main() {
                             queue_view_event(&view_events, name, payload);
                         }
                         mirror.refresh_windows(&bridge);
+                        wake_host_main();
                     }
-                    "theme-changed" => mirror.refresh_theme(&bridge),
+                    "theme-changed" => {
+                        mirror.refresh_theme(&bridge);
+                        wake_host_main();
+                    }
                     "template-state" => {
                         mirror.set_template_state_from_event(&event);
                         queue_view_event(
@@ -2853,11 +2905,16 @@ fn main() {
                             "template.state",
                             template_state_view_payload(&event),
                         );
+                        wake_host_main();
                     }
-                    "template-reloaded" => mirror.refresh_template_state(&bridge),
+                    "template-reloaded" => {
+                        mirror.refresh_template_state(&bridge);
+                        wake_host_main();
+                    }
                     "window-transition-done" => {
                         if let Some((name, payload)) = window_transition_event_payload(&event) {
                             queue_view_event(&view_events, name, payload);
+                            wake_host_main();
                         }
                     }
                     // These events do not change snapshot data consumed by the UI.
@@ -2881,7 +2938,11 @@ fn main() {
         let mirror = mirror.clone();
         thread::spawn(move || loop {
             thread::sleep(Duration::from_secs(1));
+            let before = mirror.stats_serial();
             mirror.refresh_stats(&bridge);
+            if mirror.stats_serial() != before {
+                wake_host_main();
+            }
         });
     }
 
@@ -2897,6 +2958,7 @@ fn main() {
                     request_id: job.request_id,
                     result,
                 });
+                wake_host_main();
             }
         });
     }
@@ -2954,6 +3016,9 @@ fn main() {
                 last_web_process_termination: None,
                 pending_replies: Vec::new(),
             }));
+            HOST_WAKE_RC.with(|slot| {
+                *slot.borrow_mut() = Some(rc.clone());
+            });
             for idx in 0..shared.manifest.surfaces.len() {
                 let spec = shared.manifest.surfaces[idx].clone();
                 if spec.visible {
@@ -2964,12 +3029,10 @@ fn main() {
             }
             attach_monitor_watcher(&rc);
             let poll_rc = rc.clone();
-            glib::timeout_add_local(Duration::from_millis(16), move || {
-                poll_worker_replies(&poll_rc);
-                flush_local_replies(&poll_rc);
-                refresh_native_backgrounds(&poll_rc);
-                broadcast_state(&poll_rc);
-                drain_view_events(&poll_rc);
+            // All cross-thread inputs wake the main loop explicitly; this timer
+            // is only a safety net so idle CPU avoids 60 Hz polling.
+            glib::timeout_add_local(Duration::from_millis(100), move || {
+                poll_host_once(&poll_rc);
                 glib::ControlFlow::Continue
             });
         });
