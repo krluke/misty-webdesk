@@ -34,6 +34,65 @@ let
     && config.i18n.inputMethod.type == "fcitx5";
   imeBin = if imeEnabled then "${config.i18n.inputMethod.package}/bin/fcitx5" else "";
 
+  sessionWaylandDir = "/run/misty-webdesk/wayland-sessions";
+
+  templateManifestPath = name: "${templateDirValue}/${name}/template.json";
+
+  # Generates one .desktop entry from template.json at runtime. The runtime
+  # directory is used by Ly so editing template.json displayName/description
+  # does not require rebuilding the compositor or session wrapper.
+  mkSessionEntryWriter = pkgs.writeShellScript "misty-webdesk-session-entry" ''
+    set -eu
+    out_dir="$1"
+    name="$2"
+    launcher="$3"
+    manifest="$4"
+
+    display="Misty WebDesk ($name)"
+    comment="Misty Compositor WebDesk Session ($name)"
+    if [ -r "$manifest" ]; then
+      parsed_display="$(${pkgs.jq}/bin/jq -r '.displayName // empty' "$manifest" 2>/dev/null || true)"
+      parsed_comment="$(${pkgs.jq}/bin/jq -r '.description // empty' "$manifest" 2>/dev/null || true)"
+      if [ -n "$parsed_display" ]; then display="$parsed_display"; fi
+      if [ -n "$parsed_comment" ]; then comment="$parsed_comment"; fi
+    fi
+    display="$(printf '%s' "$display" | tr '\n\r' '  ')"
+    comment="$(printf '%s' "$comment" | tr '\n\r' '  ')"
+    tmp="$out_dir/.misty-webdesk-$name.desktop.tmp"
+    {
+      printf '[Desktop Entry]\n'
+      printf 'Name=%s\n' "$display"
+      printf 'Comment=%s\n' "$comment"
+      printf 'Exec=%s\n' "$launcher"
+      printf 'Type=Application\n'
+      printf 'DesktopNames=misty-webdesk-%s\n' "$name"
+    } > "$tmp"
+    mv "$tmp" "$out_dir/misty-webdesk-$name.desktop"
+  '';
+
+  mkSessionSyncScript = pkgs.writeShellScript "misty-webdesk-sync-sessions" ''
+    set -eu
+    out_dir=${lib.escapeShellArg sessionWaylandDir}
+    default_dir=${lib.escapeShellArg "${config.services.displayManager.sessionData.desktops}/share/wayland-sessions"}
+    rm -rf "$out_dir"
+    mkdir -p "$out_dir"
+    if [ -d "$default_dir" ]; then
+      for entry in "$default_dir"/*.desktop; do
+        [ -e "$entry" ] || continue
+        base="$(basename "$entry")"
+        case "$base" in
+          misty-webdesk-*.desktop) continue ;;
+        esac
+        ln -s "$entry" "$out_dir/$base"
+      done
+    fi
+    ${lib.concatMapStringsSep "\n" (name: ''
+      ${mkSessionEntryWriter} "$out_dir" ${lib.escapeShellArg name} ${
+        lib.escapeShellArg (mkSessionLauncher name)
+      } ${lib.escapeShellArg (templateManifestPath name)}
+    '') cfg.templates}
+  '';
+
   mkSessionLauncher =
     name:
     pkgs.writeShellScript "misty-webdesk-session-${name}" ''
@@ -213,6 +272,32 @@ in
     ];
 
     environment.systemPackages = [ cfg.package ];
+
+    # Ly reads its session list from this directory. Regenerate it from each
+    # template.json (displayName / description) and keep all non-Misty sessions.
+    systemd.services.misty-webdesk-sessions = {
+      description = "Generate Misty WebDesk Wayland session entries";
+      wantedBy = [ "display-manager.service" ];
+      before = [ "display-manager.service" ];
+      serviceConfig = {
+        Type = "oneshot";
+        ExecStart = mkSessionSyncScript;
+        RuntimeDirectory = "misty-webdesk";
+        RuntimeDirectoryPreserve = "yes";
+      };
+    };
+    systemd.paths.misty-webdesk-sessions = {
+      wantedBy = [ "multi-user.target" ];
+      pathConfig = {
+        PathChanged =
+          [ templateDirValue ]
+          ++ map (name: templateManifestPath name) cfg.templates;
+        Unit = "misty-webdesk-sessions.service";
+      };
+    };
+    services.displayManager.ly.settings = lib.mkIf config.services.displayManager.ly.enable {
+      waylandsessions = sessionWaylandDir;
+    };
 
     services.displayManager.sessionPackages = map (
       name:

@@ -46,6 +46,14 @@ my-template/
 }
 ```
 
+NixOS の Ly セッション一覧では、`template.json` の `displayName` が
+ログイン画面のセッション名として使われます（未指定・不正 JSON 時は
+`Misty WebDesk (<template name>)` にフォールバック）。`description` は
+セッションの `Comment` に使われます。`template.json` を編集すると
+`programs.mistyWebdesk` の同期サービスが `/run/misty-webdesk/wayland-sessions`
+を更新するため、NixOS の再ビルドは不要です（Ly が一覧を再読み込みする
+タイミングで反映されます）。
+
 Template は `$MISTY_TEMPLATE_DIR`、`./templates`、`~/.config/misty/templates`、
 `/usr/share/misty/templates` の順で探索されます。外部 Template を試すときは:
 
